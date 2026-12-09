@@ -731,3 +731,37 @@ kbd {
   }
 }
 
+/* Portrait Rotate Prompt */
+#rotate-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 10, 16, 0.94);
+  backdrop-filter: blur(12px);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rotate-card {
+  text-align: center;
+  padding: 28px 24px;
+  max-width: 300px;
+}
+
+.rotate-icon {
+  font-size: 48px;
+  margin-bottom: 12px;
+}
+
+.rotate-card h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.rotate-card p {
+  font-size: 13px;
+  color: #94a3b8;
+  margin-bottom: 20px;
+}
+

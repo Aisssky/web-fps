@@ -36,8 +36,30 @@ const mobileControls = document.getElementById('mobile-controls');
 const mSlot0 = document.getElementById('m-slot-0');
 const mSlot1 = document.getElementById('m-slot-1');
 const mScopeBtn = document.getElementById('m-btn-scope');
+const rotateOverlay = document.getElementById('rotate-overlay');
+const rotateDismissBtn = document.getElementById('rotate-dismiss');
 const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+let rotateDismissed = false;
 const touchMove = { x: 0, y: 0 };
+
+function checkOrientation() {
+  if (!isMobile || rotateDismissed) {
+    rotateOverlay.classList.add('hidden');
+    return;
+  }
+  const isPortrait = window.innerHeight > window.innerWidth;
+  rotateOverlay.classList.toggle('hidden', !isPortrait);
+}
+
+if (isMobile) {
+  checkOrientation();
+  window.addEventListener('resize', checkOrientation);
+  window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 150));
+  rotateDismissBtn.addEventListener('click', () => {
+    rotateDismissed = true;
+    rotateOverlay.classList.add('hidden');
+  });
+}
 
 // Live Tunable Config
 const defaultConfig = {
@@ -596,10 +618,17 @@ startBtn.addEventListener('click', () => {
     resetGame();
   }
   if (isMobile) {
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
     state.isPlaying = true;
     overlay.classList.add('hidden');
     hud.classList.remove('hidden');
     mobileControls.classList.remove('hidden');
+    checkOrientation();
   } else {
     canvas.requestPointerLock();
   }
