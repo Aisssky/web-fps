@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VANGUARD // Web FPS</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="damage-vignette"></div>
+
+      <!-- Top Bar -->
+      <div class="hud-top">
+        <div class="stat-pill">
+          <span class="label">WAVE</span>
+          <span id="wave-val" class="value">1</span>
+        </div>
+        <div class="stat-pill">
+          <span class="label">ENEMIES</span>
+          <span id="enemies-val" class="value">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="label">SCORE</span>
+          <span id="score-val" class="value">0</span>
+        </div>
+      </div>
+
+      <!-- Kill Feed -->
+      <div id="kill-feed"></div>
+
+      <!-- Sniper Scope Overlay -->
+      <div id="sniper-scope" class="hidden">
+        <div class="scope-ring">
+          <div class="scope-h"></div>
+          <div class="scope-v"></div>
+          <div class="scope-dot"></div>
+        </div>
+      </div>
+
+      <!-- Crosshair -->
+      <div id="crosshair">
+        <div class="ch-line ch-top"></div>
+        <div class="ch-line ch-bottom"></div>
+        <div class="ch-line ch-left"></div>
+        <div class="ch-line ch-right"></div>
+        <div class="ch-dot"></div>
+      </div>
+
+      <!-- Hitmarker -->
+      <div id="hitmarker">
+        <div class="hm-line hm-tl"></div>
+        <div class="hm-line hm-tr"></div>
+        <div class="hm-line hm-bl"></div>
+        <div class="hm-line hm-br"></div>
+      </div>
+
+      <!-- Reload Indicator -->
+      <div id="reload-banner" class="hidden">RELOADING...</div>
+
+      <!-- Bottom Bar -->
+      <div class="hud-bottom">
+        <div class="health-box">
+          <div class="health-header">
+            <span class="label">ARMOR / HP</span>
+            <span id="hp-val" class="value">100</span>
+          </div>
+          <div class="health-bar-bg">
+            <div id="hp-bar" class="health-bar-fill"></div>
+          </div>
+        </div>
+
+        <div class="weapon-hud">
+          <div id="weapon-name" class="weapon-name">[1] VANGUARD AR</div>
+          <div class="ammo-box">
+            <span id="ammo-mag" class="ammo-mag">30</span>
+            <span class="ammo-sep">/</span>
+            <span id="ammo-reserve" class="ammo-reserve">120</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start / Pause / Game Over Overlay -->
+    <div id="overlay">
+      <div class="panel">
+        <div class="badge">WEBGL // THREE.JS</div>
+        <h1 id="overlay-title">VANGUARD RANGE</h1>
+        <p id="overlay-subtitle">FPS 战术射击靶场 · 移动靶训练模式</p>
+
+        <div id="final-stats" class="final-stats hidden">
+          <div>得分: <strong id="final-score">0</strong></div>
+          <div>击杀: <strong id="final-kills">0</strong></div>
+          <div>波次: <strong id="final-wave">1</strong></div>
+        </div>
+
+        <button id="start-btn" class="primary-btn">点击开始战斗</button>
+
+        <div class="controls-grid">
+          <div><kbd>W A S D</kbd> 移动</div>
+          <div><kbd>Shift</kbd> 冲刺</div>
+          <div><kbd>Space</kbd> 跳跃</div>
+          <div><kbd>左键</kbd> 射击</div>
+          <div><kbd>右键</kbd> 精确瞄准</div>
+          <div><kbd>R</kbd> 换弹</div>
+          <div><kbd>1 / 2 / Q / 滚轮</kbd> 切枪</div>
+          <div><kbd>P</kbd> 参数面板</div>
+          <div><kbd>ESC</kbd> 暂停</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Tuning Panel -->
+    <div id="tuning-panel" class="hidden">
+      <div class="tuning-header">
+        <span>参数调试 (按 P 开关)</span>
+        <button id="tuning-close" class="tuning-btn">继续游戏</button>
+      </div>
+      <div class="tuning-body">
+        <label>
+          <span>步枪后坐力上跳 <strong id="val-riflePitch">0.010</strong></span>
+          <input id="cfg-riflePitch" type="range" min="0" max="0.06" step="0.002" value="0.01" />
+        </label>
+        <label>
+          <span>狙击枪后坐力上跳 <strong id="val-sniperPitch">0.095</strong></span>
+          <input id="cfg-sniperPitch" type="range" min="0" max="0.25" step="0.005" value="0.095" />
+        </label>
+        <label>
+          <span>镜头侧倾抖动 (Roll) <strong id="val-camRoll">0.45</strong></span>
+          <input id="cfg-camRoll" type="range" min="0" max="2.0" step="0.05" value="0.45" />
+        </label>
+        <label>
+          <span>后坐力回正速度 <strong id="val-recover">10.0</strong></span>
+          <input id="cfg-recover" type="range" min="2" max="25" step="0.5" value="10" />
+        </label>
+        <label>
+          <span>枪身后座位移倍率 <strong id="val-weaponKick">1.0</strong></span>
+          <input id="cfg-weaponKick" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+        </label>
+        <label>
+          <span>弹壳抛出速度 <strong id="val-casingSpeed">1.0</strong></span>
+          <input id="cfg-casingSpeed" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+        </label>
+        <label>
+          <span>鼠标灵敏度 <strong id="val-sens">1.0</strong></span>
+          <input id="cfg-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+        </label>
+      </div>
+      <div class="tuning-footer">
+        <button id="tuning-reset" class="tuning-btn secondary">恢复默认</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
