@@ -32,6 +32,12 @@ const killFeed = document.getElementById('kill-feed');
 const tuningPanel = document.getElementById('tuning-panel');
 const tuningCloseBtn = document.getElementById('tuning-close');
 const tuningResetBtn = document.getElementById('tuning-reset');
+const mobileControls = document.getElementById('mobile-controls');
+const mSlot0 = document.getElementById('m-slot-0');
+const mSlot1 = document.getElementById('m-slot-1');
+const mScopeBtn = document.getElementById('m-btn-scope');
+const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const touchMove = { x: 0, y: 0 };
 
 // Live Tunable Config
 const defaultConfig = {
@@ -138,6 +144,10 @@ const state = {
   kills: 0,
   wave: 1,
   currentWeaponIdx: 0,
+  switchTimer: 0,
+  switchDuration: 0.36,
+  pendingWeaponIdx: -1,
+  swappedDuringSwitch: false,
   isReloading: false,
   reloadTimer: 0,
   boltTimer: 0,
@@ -196,17 +206,17 @@ weaponGroup.add(weapons[0].mesh);
 weaponGroup.add(weapons[1].mesh);
 
 function switchWeapon(idx) {
-  if (idx === state.currentWeaponIdx || idx < 0 || idx >= weapons.length) return;
-  weapons[state.currentWeaponIdx].mesh.visible = false;
-  state.currentWeaponIdx = idx;
-  weapons[state.currentWeaponIdx].mesh.visible = true;
+  if (idx < 0 || idx >= weapons.length) return;
+  if (idx === state.currentWeaponIdx && state.switchTimer <= 0) return;
+  if (idx === state.pendingWeaponIdx && state.switchTimer > 0) return;
+
+  state.pendingWeaponIdx = idx;
+  state.switchTimer = state.switchDuration;
+  state.swappedDuringSwitch = false;
   state.isReloading = false;
+  state.isADS = false;
   state.boltTimer = 0;
-  state.fireCooldown = 0.2;
-  state.recoil = 0.08;
   reloadBanner.classList.add('hidden');
-  sfx.playSwitch();
-  updateHUD();
 }
 
 muzzleLight = new THREE.PointLight(0xffb703, 0, 6);
@@ -338,7 +348,7 @@ function ejectBrassCasing(isSniper = false) {
 const raycaster = new THREE.Raycaster();
 function shoot() {
   const w = getWeapon();
-  if (state.isReloading || state.boltTimer > 0 || state.fireCooldown > 0) return;
+  if (state.isReloading || state.boltTimer > 0 || state.switchTimer > 0 || state.fireCooldown > 0) return;
   if (w.mag <= 0) {
     startReload();
     return;
@@ -466,6 +476,10 @@ function updateHUD() {
   weaponNameEl.textContent = w.name;
   ammoMagEl.textContent = w.mag;
   ammoReserveEl.textContent = w.reserve;
+  if (mSlot0 && mSlot1) {
+    mSlot0.classList.toggle('active', state.currentWeaponIdx === 0);
+    mSlot1.classList.toggle('active', state.currentWeaponIdx === 1);
+  }
 }
 
 function resetGame() {
@@ -554,15 +568,20 @@ function toggleTuningPanel() {
   const opening = tuningPanel.classList.contains('hidden');
   tuningPanel.classList.toggle('hidden', !opening);
   if (opening) {
-    document.exitPointerLock();
+    if (!isMobile) document.exitPointerLock();
+    else state.isPlaying = false;
   } else if (!state.isGameOver) {
-    canvas.requestPointerLock();
+    if (!isMobile) canvas.requestPointerLock();
+    else state.isPlaying = true;
   }
 }
 
 tuningCloseBtn.addEventListener('click', () => {
   tuningPanel.classList.add('hidden');
-  if (!state.isGameOver) canvas.requestPointerLock();
+  if (!state.isGameOver) {
+    if (!isMobile) canvas.requestPointerLock();
+    else state.isPlaying = true;
+  }
 });
 
 tuningResetBtn.addEventListener('click', () => {
@@ -576,8 +595,189 @@ startBtn.addEventListener('click', () => {
   if (state.isGameOver || enemies.length === 0) {
     resetGame();
   }
-  canvas.requestPointerLock();
+  if (isMobile) {
+    state.isPlaying = true;
+    overlay.classList.add('hidden');
+    hud.classList.remove('hidden');
+    mobileControls.classList.remove('hidden');
+  } else {
+    canvas.requestPointerLock();
+  }
 });
+
+// Mobile Touch Controls (PUBG Style)
+if (isMobile) {
+  const joyZone = document.getElementById('m-joystick-zone');
+  const joyKnob = document.getElementById('m-joystick-knob');
+  const fireLeft = document.getElementById('m-btn-fire-left');
+  const fireRight = document.getElementById('m-btn-fire-right');
+  const jumpBtn = document.getElementById('m-btn-jump');
+  const reloadBtn = document.getElementById('m-btn-reload');
+  const settingsBtn = document.getElementById('m-btn-settings');
+
+  let joyTouchId = null;
+  let joyCenter = { x: 0, y: 0 };
+  const joyMaxR = 44;
+
+  joyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    joyTouchId = t.identifier;
+    const rect = joyZone.getBoundingClientRect();
+    joyCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+
+  joyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyTouchId) {
+        let dx = t.clientX - joyCenter.x;
+        let dy = t.clientY - joyCenter.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > joyMaxR) {
+          dx = (dx / dist) * joyMaxR;
+          dy = (dy / dist) * joyMaxR;
+        }
+        joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        touchMove.x = dx / joyMaxR;
+        touchMove.y = -dy / joyMaxR;
+      }
+    }
+  });
+
+  const resetJoy = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyTouchId) {
+        joyTouchId = null;
+        touchMove.x = 0;
+        touchMove.y = 0;
+        joyKnob.style.transform = 'translate(-50%, -50%)';
+      }
+    }
+  };
+  joyZone.addEventListener('touchend', resetJoy);
+  joyZone.addEventListener('touchcancel', resetJoy);
+
+  // Right-screen touch-drag aiming
+  let lookTouchId = null;
+  let lastLook = { x: 0, y: 0 };
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (!state.isPlaying) return;
+    for (const t of e.changedTouches) {
+      if (lookTouchId === null && t.clientX > window.innerWidth * 0.35) {
+        lookTouchId = t.identifier;
+        lastLook = { x: t.clientX, y: t.clientY };
+      }
+    }
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (!state.isPlaying) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookTouchId) {
+        const dx = t.clientX - lastLook.x;
+        const dy = t.clientY - lastLook.y;
+        lastLook = { x: t.clientX, y: t.clientY };
+        const w = getWeapon();
+        const sens = (state.isADS ? (w.useScope ? 0.0012 : 0.0028) : 0.0045) * config.sens;
+        state.yaw -= dx * sens;
+        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch - dy * sens));
+      }
+    }
+  });
+
+  const endLook = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookTouchId) lookTouchId = null;
+    }
+  };
+  canvas.addEventListener('touchend', endLook);
+  canvas.addEventListener('touchcancel', endLook);
+
+  // Fire buttons (right fire button also supports drag-to-aim like PUBG)
+  let fireRightTouchId = null;
+  let lastFireLook = { x: 0, y: 0 };
+
+  fireRight.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (!state.isPlaying) return;
+    const t = e.changedTouches[0];
+    fireRightTouchId = t.identifier;
+    lastFireLook = { x: t.clientX, y: t.clientY };
+    state.isFiring = true;
+    shoot();
+  });
+  fireRight.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!state.isPlaying) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === fireRightTouchId) {
+        const dx = t.clientX - lastFireLook.x;
+        const dy = t.clientY - lastFireLook.y;
+        lastFireLook = { x: t.clientX, y: t.clientY };
+        const w = getWeapon();
+        const sens = (state.isADS ? (w.useScope ? 0.0012 : 0.0028) : 0.0045) * config.sens;
+        state.yaw -= dx * sens;
+        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch - dy * sens));
+      }
+    }
+  });
+  const endFireRight = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === fireRightTouchId) {
+        fireRightTouchId = null;
+        state.isFiring = false;
+      }
+    }
+  };
+  fireRight.addEventListener('touchend', endFireRight);
+  fireRight.addEventListener('touchcancel', endFireRight);
+
+  fireLeft.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (!state.isPlaying) return;
+    state.isFiring = true;
+    shoot();
+  });
+  fireLeft.addEventListener('touchend', () => { state.isFiring = false; });
+  fireLeft.addEventListener('touchcancel', () => { state.isFiring = false; });
+
+  // Scope toggle
+  mScopeBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (!state.isPlaying) return;
+    state.isADS = !state.isADS;
+    mScopeBtn.classList.toggle('active', state.isADS);
+  });
+
+  jumpBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (state.isPlaying && state.onGround) {
+      state.velocity.y = JUMP_SPEED;
+      state.onGround = false;
+    }
+  });
+
+  reloadBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (state.isPlaying) startReload();
+  });
+
+  mSlot0.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (state.isPlaying) switchWeapon(0);
+  });
+  mSlot1.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (state.isPlaying) switchWeapon(1);
+  });
+
+  settingsBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    toggleTuningPanel();
+  });
+}
 
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
@@ -681,6 +881,10 @@ function animate() {
     if (keys['KeyS']) moveDir.sub(forward);
     if (keys['KeyD']) moveDir.add(right);
     if (keys['KeyA']) moveDir.sub(right);
+    if (touchMove.x !== 0 || touchMove.y !== 0) {
+      moveDir.addScaledVector(forward, touchMove.y);
+      moveDir.addScaledVector(right, touchMove.x);
+    }
     if (moveDir.lengthSq() > 0) moveDir.normalize();
 
     const speed = keys['ShiftLeft'] && !state.isADS ? 10.5 : state.isADS ? 4.5 : 7.0;
@@ -731,8 +935,38 @@ function animate() {
       }
     }
 
+    // Weapon switch (holster -> swap -> draw) animation
+    let switchY = 0;
+    let switchPitch = 0;
+    if (state.switchTimer > 0) {
+      state.switchTimer = Math.max(0, state.switchTimer - dt);
+      const p = 1 - state.switchTimer / state.switchDuration;
+      if (p < 0.45) {
+        // Holster current weapon
+        const t = p / 0.45;
+        switchY = -0.45 * t * t;
+        switchPitch = -0.65 * t;
+      } else {
+        // Swap mesh at bottom of holster
+        if (!state.swappedDuringSwitch && state.pendingWeaponIdx !== -1) {
+          state.swappedDuringSwitch = true;
+          weapons[state.currentWeaponIdx].mesh.visible = false;
+          state.currentWeaponIdx = state.pendingWeaponIdx;
+          weapons[state.currentWeaponIdx].mesh.visible = true;
+          state.pendingWeaponIdx = -1;
+          sfx.playSwitch();
+          updateHUD();
+        }
+        // Draw new weapon
+        const t = (p - 0.45) / 0.55;
+        const easeOut = 1 - (1 - t) * (1 - t);
+        switchY = -0.45 * (1 - easeOut);
+        switchPitch = -0.65 * (1 - easeOut);
+      }
+    }
+
     // ADS FOV, Sniper Scope & Weapon Animation
-    const canADS = state.isADS && !state.isReloading && state.boltTimer <= 0;
+    const canADS = state.isADS && !state.isReloading && state.boltTimer <= 0 && state.switchTimer <= 0;
     const scoping = canADS && w.useScope;
     sniperScopeEl.classList.toggle('hidden', !scoping);
     crosshair.classList.toggle('hidden', canADS);
@@ -763,13 +997,13 @@ function animate() {
     }
 
     const targetX = canADS ? 0 : 0.24;
-    const targetY = canADS ? -0.108 : -0.22;
+    const targetY = (canADS ? -0.108 : -0.22) + switchY;
     const targetZ = (canADS ? -0.24 : -0.42) + state.recoil + boltZ;
 
     weaponGroup.position.x += (targetX + bobX - weaponGroup.position.x) * Math.min(1, dt * 16);
-    weaponGroup.position.y += (targetY - bobY - weaponGroup.position.y) * Math.min(1, dt * 16);
+    weaponGroup.position.y += (targetY - bobY - weaponGroup.position.y) * Math.min(1, dt * 20);
     weaponGroup.position.z += (targetZ - weaponGroup.position.z) * Math.min(1, dt * 20);
-    weaponGroup.rotation.x = state.recoil * 1.6 + boltPitch;
+    weaponGroup.rotation.x = state.recoil * 1.6 + boltPitch + switchPitch;
     weaponGroup.rotation.z = boltRoll;
 
     // Crosshair spread & enemy target detection

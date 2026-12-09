@@ -2,7 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>VANGUARD // Web FPS</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -81,6 +84,34 @@
             <span id="ammo-reserve" class="ammo-reserve">120</span>
           </div>
         </div>
+      </div>
+
+      <!-- Mobile Touch Controls (PUBG Style) -->
+      <div id="mobile-controls" class="hidden">
+        <!-- Top-left settings button -->
+        <button id="m-btn-settings" class="m-btn m-mini">⚙️</button>
+
+        <!-- Left Fire Button (PUBG signature) -->
+        <button id="m-btn-fire-left" class="m-btn m-fire-left">开火</button>
+
+        <!-- Left Movement Joystick -->
+        <div id="m-joystick-zone">
+          <div id="m-joystick-base">
+            <div id="m-joystick-knob"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Center Weapon Slots -->
+        <div class="m-weapon-bar">
+          <button id="m-slot-0" class="m-slot active">1 步枪</button>
+          <button id="m-slot-1" class="m-slot">2 狙击</button>
+        </div>
+
+        <!-- Right Action Cluster -->
+        <button id="m-btn-scope" class="m-btn m-scope">开镜</button>
+        <button id="m-btn-jump" class="m-btn m-jump">跳</button>
+        <button id="m-btn-reload" class="m-btn m-reload">换弹</button>
+        <button id="m-btn-fire-right" class="m-btn m-fire-right">开火</button>
       </div>
     </div>
 
