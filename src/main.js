@@ -220,6 +220,10 @@ const state = {
   recoil: 0,
   recoilPitch: 0,
   recoilYaw: 0,
+  camRollKick: 0,
+  wpnPitchKick: 0,
+  wpnRollKick: 0,
+  moveBlend: 0,
   burstCount: 0,
   burstResetTimer: 0,
   horizDriftDir: 1,
@@ -266,6 +270,7 @@ let ramps = [];
 let ladders = [];
 let arenaHalf = 16.5;
 let targetLanes = [];
+let weaponPivot = null;
 let weaponGroup = null;
 let muzzleLight = null;
 let muzzleFlash = null;
@@ -347,10 +352,14 @@ function spawnBulletHole(hit, isSniper = false) {
   spawnParticles(hit.point, 0xfbbf24, isSniper ? 8 : 4, { spread: 5, up: 3, size: 0.04, life: 0.2 });
 }
 
-// Setup Weapon Viewmodels
+// Setup Rear Shoulder Pivot -> Weapon Viewmodels
+weaponPivot = new THREE.Group();
+weaponPivot.position.set(0.24, -0.22, -0.16);
+camera.add(weaponPivot);
+
 weaponGroup = new THREE.Group();
-weaponGroup.position.set(0.24, -0.22, -0.42);
-camera.add(weaponGroup);
+weaponGroup.position.set(0, 0, -0.26); // Offset forward from shoulder pivot so muzzle climbs naturally
+weaponPivot.add(weaponGroup);
 
 weapons[0].mesh = assets.rifle ? assets.rifle.clone() : createFallbackRifle();
 weapons[1].mesh = assets.sniper ? assets.sniper.clone() : createFallbackRifle();
@@ -606,18 +615,33 @@ function shoot() {
 
   w.mag--;
   state.fireCooldown = w.fireRate;
-  state.recoil = Math.min(state.recoil + w.recoilKick * config.weaponKick, 0.35);
+  // 1. Physical shoulder-stop kickback + independent weapon muzzle climb around shoulder pivot
+  const maxKick = w.boltAction ? 0.09 : state.isADS ? 0.026 : 0.052;
+  const kickAdd = (w.boltAction ? 0.085 : state.isADS ? 0.018 : 0.032) * config.weaponKick;
+  state.recoil = Math.min(state.recoil + kickAdd, maxKick);
+  state.wpnPitchKick = Math.min(
+    w.boltAction ? 0.28 : 0.16,
+    state.wpnPitchKick + (w.boltAction ? 0.22 : state.isADS ? 0.045 : 0.075) * config.weaponKick
+  );
+  state.wpnRollKick = (Math.random() - 0.5) * (w.boltAction ? 0.14 : 0.07) * config.weaponKick;
 
-  // PUBG / Battlefield FSM + Vertical Climb + Horizontal Random Drift
+  // 2. True Aim Recoil (actually climbs aim so player can pull down to spray-control) + spring punch
   const kickScale = state.isADS && !w.boltAction ? 0.65 : 1.0;
   const fsmMult = state.burstCount === 0 && !w.boltAction ? config.fsm : 1.0;
-  state.recoilPitch = Math.min(state.recoilPitch + w.recoilPitch * fsmMult * kickScale, 0.28);
+  const pitchStep = w.recoilPitch * fsmMult * kickScale;
+  state.pitch = Math.min(Math.PI / 2 - 0.05, state.pitch + pitchStep * 0.55);
+  state.recoilPitch = Math.min(state.recoilPitch + pitchStep * 0.55, 0.22);
 
   const horizBase = w.boltAction ? w.recoilYaw : config.horizRecoil;
   const driftScale = state.burstCount >= 5 ? 1.5 : 1.0;
   const horizKick =
     ((Math.random() - 0.5) * 2 + state.horizDriftDir * 0.25) * horizBase * driftScale * kickScale;
-  state.recoilYaw = Math.max(-0.08, Math.min(0.08, state.recoilYaw + horizKick));
+  state.yaw += horizKick * 0.45;
+  state.recoilYaw = Math.max(-0.06, Math.min(0.06, state.recoilYaw + horizKick * 0.55));
+
+  // 3. Bidirectional random camera roll micro-shake (fixes one-sided tilt!)
+  const rollDir = Math.random() < 0.5 ? -1 : 1;
+  state.camRollKick = rollDir * pitchStep * 0.35 * config.camRoll;
 
   const flicker = 0.82 + Math.random() * 0.36;
   muzzleLightPeak = (w.id === 'sniper' ? 85 : 36) * config.muzzleLightPower * flicker;
@@ -1383,10 +1407,12 @@ document.addEventListener('mousemove', (e) => {
   state.pitch -= e.movementY * sensitivity;
   state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch));
 
-  // Weapon inertia sway from mouse turn velocity
-  const swayMult = (state.isADS ? 0.25 : 1.0) * config.weaponSway;
-  state.swayX = Math.max(-0.045, Math.min(0.045, state.swayX - e.movementX * 0.00035 * swayMult));
-  state.swayY = Math.max(-0.035, Math.min(0.035, state.swayY + e.movementY * 0.00035 * swayMult));
+  // Weapon inertia sway (tight shouldered bounds)
+  const maxX = state.isADS ? 0.004 : 0.018;
+  const maxY = state.isADS ? 0.003 : 0.014;
+  const swayMult = (state.isADS ? 0.15 : 0.6) * config.weaponSway;
+  state.swayX = Math.max(-maxX, Math.min(maxX, state.swayX - e.movementX * 0.00018 * swayMult));
+  state.swayY = Math.max(-maxY, Math.min(maxY, state.swayY + e.movementY * 0.00018 * swayMult));
 });
 
 document.addEventListener('mousedown', (e) => {
@@ -1471,13 +1497,16 @@ function animate() {
     state.recoilPitch += (0 - state.recoilPitch) * recover;
     state.recoilYaw += (0 - state.recoilYaw) * recover;
 
-    // Strafe Roll (capped ~1.2 deg for comfort)
+    // Strafe lean applied subtly to weapon only (keeps camera horizon 100% level!)
     let strafeInput = 0;
     if (keys['KeyD']) strafeInput += 1;
     if (keys['KeyA']) strafeInput -= 1;
     if (touchMove.x !== 0) strafeInput = touchMove.x;
-    const targetStrafeRoll = -strafeInput * 0.021 * config.camMotion;
-    state.strafeRoll += (targetStrafeRoll - state.strafeRoll) * Math.min(1, dt * 10);
+    const targetStrafeRoll = -strafeInput * (state.isADS ? 0.012 : 0.035) * config.camMotion;
+    state.strafeRoll += (targetStrafeRoll - state.strafeRoll) * Math.min(1, dt * 14);
+
+    state.camRollKick *= Math.exp(-22 * dt);
+    if (Math.abs(state.camRollKick) < 0.0002) state.camRollKick = 0;
 
     camera.rotation.order = 'YXZ';
     camera.rotation.y = state.yaw + state.recoilYaw;
@@ -1485,7 +1514,7 @@ function animate() {
       -Math.PI / 2 + 0.05,
       Math.min(Math.PI / 2 - 0.05, state.pitch + state.recoilPitch)
     );
-    camera.rotation.z = state.recoilPitch * config.camRoll + state.strafeRoll;
+    camera.rotation.z = state.camRollKick;
 
     // Movement
     const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
@@ -1631,7 +1660,11 @@ function animate() {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
     camera.updateProjectionMatrix();
 
-    state.recoil = Math.max(0, state.recoil - dt * 0.45);
+    state.recoil *= Math.exp(-18 * dt);
+    if (state.recoil < 0.0005) state.recoil = 0;
+    state.wpnPitchKick *= Math.exp(-16 * dt);
+    state.wpnRollKick *= Math.exp(-16 * dt);
+
     if (muzzleLight.intensity > 0.05) {
       muzzleLight.intensity *= Math.exp(-26 * dt);
       const t = Math.max(0, Math.min(1, muzzleLight.intensity / Math.max(1, muzzleLightPeak)));
@@ -1645,17 +1678,23 @@ function animate() {
       if (muzzleFlashTimer <= 0) muzzleFlash.visible = false;
     }
 
+    // Figure-8 Lissajous Locomotion Bobbing (smoothly blended by movement state)
     const moving = moveDir.lengthSq() > 0 && state.onGround;
-    if (moving) state.bobTime += dt * (keys['ShiftLeft'] ? 12 : 8);
-    const bobX = moving ? Math.cos(state.bobTime) * 0.008 : 0;
-    const bobY = moving ? Math.abs(Math.sin(state.bobTime)) * 0.01 : 0;
+    const targetBlend = moving ? 1 : 0;
+    state.moveBlend += (targetBlend - state.moveBlend) * Math.min(1, dt * 10);
+    if (state.moveBlend > 0.01) {
+      state.bobTime += dt * (keys['ShiftLeft'] ? 10.5 : 7.2);
+    }
+    const bobScale = (canADS ? 0.18 : 1.0) * state.moveBlend;
+    const bobX = Math.sin(state.bobTime) * 0.012 * bobScale;
+    const bobY = Math.sin(state.bobTime * 2 + Math.PI / 2) * 0.008 * bobScale;
 
-    // Weapon Inertia Sway + Subtle Breathing
+    // Weapon Inertia Sway + Subtle Breathing (stiff shouldered recovery)
     state.breathTime += dt;
-    const breathAmp = (canADS ? 0.0012 : 0.003) * config.weaponSway;
+    const breathAmp = (canADS ? 0.0008 : 0.0022) * config.weaponSway;
     const breathY = Math.sin(state.breathTime * 2.1) * breathAmp;
-    state.swayX += (0 - state.swayX) * Math.min(1, dt * 9);
-    state.swayY += (0 - state.swayY) * Math.min(1, dt * 9);
+    state.swayX += (0 - state.swayX) * Math.min(1, dt * 15);
+    state.swayY += (0 - state.swayY) * Math.min(1, dt * 15);
 
     // Bolt-cycle weapon tilt & pull animation
     let boltRoll = 0;
@@ -1669,16 +1708,17 @@ function animate() {
       boltZ = Math.sin(p * Math.PI * 2) * 0.04;
     }
 
+    // Drive Rear Shoulder Pivot (muzzle climbs around stock!)
     const targetX = (canADS ? 0 : 0.24) + state.swayX;
     const targetY = (canADS ? -0.108 : -0.22) + switchY + state.swayY + breathY + state.landDip * 0.45;
-    const targetZ = (canADS ? -0.24 : -0.42) + state.recoil + boltZ;
+    const targetZ = (canADS ? 0.02 : -0.16) + state.recoil + boltZ;
 
-    weaponGroup.position.x += (targetX + bobX - weaponGroup.position.x) * Math.min(1, dt * 16);
-    weaponGroup.position.y += (targetY - bobY - weaponGroup.position.y) * Math.min(1, dt * 20);
-    weaponGroup.position.z += (targetZ - weaponGroup.position.z) * Math.min(1, dt * 20);
-    weaponGroup.rotation.x = state.recoil * 1.6 + boltPitch + switchPitch + state.swayY * 1.4;
-    weaponGroup.rotation.y = state.swayX * 1.8;
-    weaponGroup.rotation.z = boltRoll - state.swayX * 1.2;
+    weaponPivot.position.x += (targetX + bobX - weaponPivot.position.x) * Math.min(1, dt * 16);
+    weaponPivot.position.y += (targetY + bobY - weaponPivot.position.y) * Math.min(1, dt * 20);
+    weaponPivot.position.z += (targetZ - weaponPivot.position.z) * Math.min(1, dt * 20);
+    weaponPivot.rotation.x = state.wpnPitchKick + boltPitch + switchPitch + state.swayY * 0.6;
+    weaponPivot.rotation.y = state.swayX * 0.75;
+    weaponPivot.rotation.z = boltRoll + state.wpnRollKick + state.strafeRoll - state.swayX * 0.5;
 
     // Crosshair spread & enemy target detection (synced with dynamic Bloom)
     const chGap = state.isADS
