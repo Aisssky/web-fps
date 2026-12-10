@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0b1220"/>
+    <stop offset="100%" stop-color="#172033"/>
+  </linearGradient>
+  <linearGradient id="barrel" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#1e293b"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+</defs>
+<rect width="960" height="540" fill="url(#bg)"/>
+<rect x="0" y="390" width="960" height="150" fill="#0f172a" opacity="0.7"/>
+<rect x="60" y="242" width="320" height="56" rx="6" fill="url(#barrel)" stroke="#64748b" stroke-width="2"/>
+<rect x="350" y="236" width="52" height="68" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+
+<defs>
+  <radialGradient id="g3" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+    <stop offset="28%" stop-color="#ffdd57" stop-opacity="0.95"/>
+    <stop offset="65%" stop-color="#ff3b1f" stop-opacity="0.65"/>
+    <stop offset="100%" stop-color="#ff0000" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<circle cx="490" cy="270" r="195" fill="url(#g3)" opacity="0.55"/>
+<polygon points="490,95 515,220 620,130 545,240 760,255 555,285 690,370 530,305 510,445 480,315 395,395 450,290 390,265 455,245 415,155 478,225" fill="url(#g3)"/>
+<polygon points="490,165 508,240 660,265 510,292 490,375 470,290 415,270 470,248" fill="#fffbe6" opacity="0.95"/>
+<circle cx="488" cy="270" r="28" fill="#ffffff"/>
+<text x="36" y="48" fill="#fbbf24" font-family="sans-serif" font-size="22" font-weight="700">方案 2 · GLSL 极坐标星芒 + 噪声扰动 Shader（零贴图、锐利不对称）</text>
+</svg>

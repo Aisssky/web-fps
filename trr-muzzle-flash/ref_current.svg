@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0b1220"/>
+    <stop offset="100%" stop-color="#172033"/>
+  </linearGradient>
+  <linearGradient id="barrel" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#1e293b"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+</defs>
+<rect width="960" height="540" fill="url(#bg)"/>
+<rect x="0" y="390" width="960" height="150" fill="#0f172a" opacity="0.7"/>
+<rect x="60" y="242" width="320" height="56" rx="6" fill="url(#barrel)" stroke="#64748b" stroke-width="2"/>
+<rect x="350" y="236" width="52" height="68" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+
+<defs>
+  <radialGradient id="g1" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#fff4d2" stop-opacity="1"/>
+    <stop offset="25%" stop-color="#ff6e23" stop-opacity="0.9"/>
+    <stop offset="60%" stop-color="#eb1c14" stop-opacity="0.45"/>
+    <stop offset="100%" stop-color="#dc0a0a" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<circle cx="465" cy="270" r="145" fill="url(#g1)"/>
+<text x="36" y="48" fill="#94a3b8" font-family="sans-serif" font-size="22" font-weight="700">当前基准 · 单一径向渐变 Sprite（偏圆、无火舌与余烟）</text>
+</svg>

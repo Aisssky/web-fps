@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0b1220"/>
+    <stop offset="100%" stop-color="#172033"/>
+  </linearGradient>
+  <linearGradient id="barrel" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#1e293b"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+</defs>
+<rect width="960" height="540" fill="url(#bg)"/>
+<rect x="0" y="390" width="960" height="150" fill="#0f172a" opacity="0.7"/>
+<rect x="60" y="242" width="320" height="56" rx="6" fill="url(#barrel)" stroke="#64748b" stroke-width="2"/>
+<rect x="350" y="236" width="52" height="68" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+
+<defs>
+  <radialGradient id="smoke" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#cbd5e1" stop-opacity="0.32"/>
+    <stop offset="65%" stop-color="#64748b" stop-opacity="0.16"/>
+    <stop offset="100%" stop-color="#334155" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="f5" cx="35%" cy="50%" r="60%">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+    <stop offset="32%" stop-color="#ffaa00" stop-opacity="0.9"/>
+    <stop offset="70%" stop-color="#ef233c" stop-opacity="0.5"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<!-- Lingering muzzle smoke puffs -->
+<circle cx="560" cy="235" r="95" fill="url(#smoke)"/>
+<circle cx="640" cy="210" r="115" fill="url(#smoke)"/>
+<circle cx="590" cy="295" r="85" fill="url(#smoke)"/>
+<!-- Main flash -->
+<polygon points="404,270 520,218 690,265 520,322" fill="url(#f5)"/>
+<polygon points="435,270 468,185 492,250 560,225 498,270 560,315 492,290 468,355" fill="#fff3b0" opacity="0.9"/>
+<circle cx="440" cy="270" r="28" fill="#ffffff"/>
+<!-- Sparks -->
+<g fill="#fde047">
+  <circle cx="610" cy="245" r="4"/>
+  <circle cx="675" cy="278" r="3.5"/>
+  <circle cx="635" cy="312" r="3"/>
+  <circle cx="715" cy="252" r="3"/>
+  <circle cx="560" cy="195" r="3.5"/>
+</g>
+<text x="36" y="48" fill="#a855f7" font-family="sans-serif" font-size="22" font-weight="700">方案 4 · 多层复合 VFX（主焰 50ms + 火星 150ms + 枪口余烟 300ms）</text>
+</svg>

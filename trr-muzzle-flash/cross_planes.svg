@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0b1220"/>
+    <stop offset="100%" stop-color="#172033"/>
+  </linearGradient>
+  <linearGradient id="barrel" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#1e293b"/>
+    <stop offset="100%" stop-color="#475569"/>
+  </linearGradient>
+</defs>
+<rect width="960" height="540" fill="url(#bg)"/>
+<rect x="0" y="390" width="960" height="150" fill="#0f172a" opacity="0.7"/>
+<rect x="60" y="242" width="320" height="56" rx="6" fill="url(#barrel)" stroke="#64748b" stroke-width="2"/>
+<rect x="350" y="236" width="52" height="68" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+
+<defs>
+  <radialGradient id="core2" cx="30%" cy="50%" r="65%">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+    <stop offset="30%" stop-color="#ffb703" stop-opacity="0.95"/>
+    <stop offset="68%" stop-color="#ef233c" stop-opacity="0.55"/>
+    <stop offset="100%" stop-color="#9b0000" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<!-- Side elongated cross-plane flame -->
+<polygon points="402,270 530,210 730,248 820,270 725,295 530,330" fill="url(#core2)" opacity="0.92"/>
+<polygon points="402,270 510,165 640,242 402,270 510,375 640,298" fill="url(#core2)" opacity="0.78"/>
+<!-- Front starburst plane -->
+<polygon points="435,270 465,155 485,245 565,200 500,270 565,340 485,295 465,385 435,270" fill="#fff3b0" opacity="0.9"/>
+<circle cx="438" cy="270" r="34" fill="#ffffff" opacity="0.95"/>
+<text x="36" y="48" fill="#38bdf8" font-family="sans-serif" font-size="22" font-weight="700">方案 1 · Cross-Planes 十字交叉面片 + Flipbook（3D 立体火舌）</text>
+</svg>

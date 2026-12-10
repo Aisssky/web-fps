@@ -10,6 +10,8 @@ const overlay = document.getElementById('overlay');
 const overlayTitle = document.getElementById('overlay-title');
 const overlaySubtitle = document.getElementById('overlay-subtitle');
 const startBtn = document.getElementById('start-btn');
+const mapRangeBtn = document.getElementById('map-range-btn');
+const mapTacticalBtn = document.getElementById('map-tactical-btn');
 const finalStats = document.getElementById('final-stats');
 const finalScoreEl = document.getElementById('final-score');
 const finalKillsEl = document.getElementById('final-kills');
@@ -28,6 +30,8 @@ const reloadBanner = document.getElementById('reload-banner');
 const hitmarker = document.getElementById('hitmarker');
 const crosshair = document.getElementById('crosshair');
 const damageVignette = document.getElementById('damage-vignette');
+const adsVignette = document.getElementById('ads-vignette');
+const blastFlashEl = document.getElementById('blast-flash');
 const killFeed = document.getElementById('kill-feed');
 const killBanner = document.getElementById('kill-banner');
 const kbIcon = document.getElementById('kb-icon');
@@ -72,16 +76,31 @@ const defaultConfig = {
   camRoll: 0.65,
   recover: 12.0,
   weaponKick: 1.2,
+  fsm: 1.5,
+  horizRecoil: 0.018,
+  spreadPerShot: 0.004,
+  spreadRecover: 8.0,
   casingSpeed: 1.0,
   sens: 1.0,
   sfxVol: 1.0,
-  voiceVol: 2.4,
+  voiceVol: 3.8,
   sniperSpeed: 280,
   sniperDrop: 0.5,
   holeLife: 2.6,
   holeSize: 1.4,
   enemySpeed: 1.0,
-  explosionScale: 1.0,
+  hitFlashTime: 0.13,
+  flinchStrength: 1.6,
+  taggingSlow: 0.75,
+  flashSize: 0.5,
+  sprintFov: 10,
+  fovPunch: 3.5,
+  weaponSway: 1.7,
+  camMotion: 1.0,
+  corpseLife: 3.5,
+  hitstopMs: 30,
+  muzzleLightPower: 1.2,
+  ambientLight: 0.75,
 };
 const config = { ...defaultConfig };
 
@@ -95,6 +114,10 @@ function bindSlider(key, decimals = 2) {
     if (key === 'sniperPitch') weapons[1].recoilPitch = config.sniperPitch;
     if (key === 'sfxVol') sfx.sfxVolume = config.sfxVol;
     if (key === 'voiceVol') sfx.voiceVolume = config.voiceVol;
+    if (key === 'ambientLight' && currentLights) {
+      currentLights.hemiLight.intensity = 0.85 * config.ambientLight;
+      currentLights.dirLight.intensity = 1.35 * config.ambientLight;
+    }
   };
   input.addEventListener('input', sync);
   return () => {
@@ -133,10 +156,10 @@ const weapons = [
     fireRate: 0.11,
     damage: 28,
     headshotDamage: 65,
-    mag: 30,
-    magSize: 30,
-    reserve: 120,
-    maxReserve: 180,
+    mag: 200,
+    magSize: 200,
+    reserve: 100000,
+    maxReserve: 100000,
     reloadTime: 1.3,
     adsFov: 52,
     spreadHip: 0.018,
@@ -156,10 +179,10 @@ const weapons = [
     boltTime: 0.95,
     damage: 100,
     headshotDamage: 250,
-    mag: 5,
-    magSize: 5,
-    reserve: 30,
-    maxReserve: 40,
+    mag: 200,
+    magSize: 200,
+    reserve: 100000,
+    maxReserve: 100000,
     reloadTime: 1.8,
     adsFov: 20,
     spreadHip: 0.035,
@@ -197,6 +220,10 @@ const state = {
   recoil: 0,
   recoilPitch: 0,
   recoilYaw: 0,
+  burstCount: 0,
+  burstResetTimer: 0,
+  horizDriftDir: 1,
+  currentSpread: 0,
   shake: 0,
   yaw: 0,
   pitch: 0,
@@ -205,6 +232,15 @@ const state = {
   bobTime: 0,
   hitmarkerTimer: 0,
   damageFlash: 0,
+  fovPulse: 0,
+  swayX: 0,
+  swayY: 0,
+  strafeRoll: 0,
+  landDip: 0,
+  landVel: 0,
+  breathTime: 0,
+  blastFlash: 0,
+  hitstopTimer: 0,
 };
 
 function getWeapon() {
@@ -218,25 +254,63 @@ const particles = [];
 const enemyBullets = [];
 const playerBullets = [];
 const bulletHoles = [];
+const debrisParts = [];
 
+let currentMapGroup = null;
+let currentLights = null;
+let currentMapId = 'range';
+let currentSpawnPos = new THREE.Vector3(0, 1.7, 15);
 let colliders = [];
 let arenaMeshes = [];
+let ramps = [];
+let ladders = [];
 let arenaHalf = 16.5;
 let targetLanes = [];
 let weaponGroup = null;
 let muzzleLight = null;
 let muzzleFlash = null;
+let muzzleFlashMat = null;
 let muzzleFlashTimer = 0;
 let enemyTemplate = null;
 
-// Init Assets & World
+// Init Assets & World (default: Shooting Range)
 const assets = await loadGameAssets();
 enemyTemplate = assets.enemy;
-const arenaData = buildArena(scene, assets.crate);
-colliders = arenaData.colliders;
-arenaMeshes = arenaData.arenaMeshes;
-arenaHalf = arenaData.arenaHalf;
-targetLanes = arenaData.targetLanes;
+
+function loadMap(mapId) {
+  if (currentMapGroup) {
+    scene.remove(currentMapGroup);
+  }
+  currentMapId = mapId;
+  const arenaData = buildArena(scene, assets.crate, mapId);
+  currentMapGroup = arenaData.mapGroup;
+  currentLights = arenaData.lights;
+  if (currentLights) {
+    currentLights.hemiLight.intensity = 0.85 * config.ambientLight;
+    currentLights.dirLight.intensity = 1.35 * config.ambientLight;
+  }
+  colliders = arenaData.colliders;
+  arenaMeshes = arenaData.arenaMeshes;
+  ramps = arenaData.ramps;
+  ladders = arenaData.ladders;
+  arenaHalf = arenaData.arenaHalf;
+  targetLanes = arenaData.targetLanes;
+  currentSpawnPos = arenaData.spawnPos.clone();
+
+  mapRangeBtn.classList.toggle('active', mapId === 'range');
+  mapTacticalBtn.classList.toggle('active', mapId === 'tactical');
+
+  // Clear active debris & bullet holes on map switch
+  debrisParts.forEach((p) => scene.remove(p.mesh));
+  debrisParts.length = 0;
+  bulletHoles.forEach((h) => scene.remove(h.mesh));
+  bulletHoles.length = 0;
+
+  resetGame();
+}
+
+mapRangeBtn.addEventListener('click', () => loadMap('range'));
+mapTacticalBtn.addEventListener('click', () => loadMap('tactical'));
 
 // Bullet hole decal texture
 const holeCanvas = document.createElement('canvas');
@@ -298,33 +372,81 @@ function switchWeapon(idx) {
   reloadBanner.classList.add('hidden');
 }
 
-muzzleLight = new THREE.PointLight(0xff3b1f, 0, 8);
-muzzleLight.position.set(0, 0.02, -0.72);
+muzzleLight = new THREE.PointLight(0xffd98a, 0, 16, 1.4);
+muzzleLight.castShadow = false;
+muzzleLight.position.set(0, 0.04, -1.05);
 weaponGroup.add(muzzleLight);
+const muzzleHotColor = new THREE.Color(0xffd98a);
+const muzzleCoolColor = new THREE.Color(0xff3b1f);
+let muzzleLightPeak = 1;
 
-// Soft Additive Red-Orange Glow Sprite for Muzzle Flash
-const flashCanvas = document.createElement('canvas');
-flashCanvas.width = 128;
-flashCanvas.height = 128;
-const fctx = flashCanvas.getContext('2d');
-const grad = fctx.createRadialGradient(64, 64, 2, 64, 64, 62);
-grad.addColorStop(0, 'rgba(255, 240, 200, 1)');
-grad.addColorStop(0.22, 'rgba(255, 110, 35, 0.9)');
-grad.addColorStop(0.55, 'rgba(235, 28, 20, 0.45)');
-grad.addColorStop(1, 'rgba(220, 10, 10, 0)');
-fctx.fillStyle = grad;
-fctx.fillRect(0, 0, 128, 128);
+// GLSL Polar Starburst + Noise Muzzle Flash ShaderMaterial
+muzzleFlashMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uSeed: { value: 0.0 },
+    uAlpha: { value: 1.0 },
+    uCoreColor: { value: new THREE.Color(0xfffbe6) },
+    uMidColor: { value: new THREE.Color(0xff7b1c) },
+    uOuterColor: { value: new THREE.Color(0xe61910) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform float uSeed;
+    uniform float uAlpha;
+    uniform vec3 uCoreColor;
+    uniform vec3 uMidColor;
+    uniform vec3 uOuterColor;
+    varying vec2 vUv;
 
-const flashTex = new THREE.CanvasTexture(flashCanvas);
-const flashMat = new THREE.SpriteMaterial({
-  map: flashTex,
-  blending: THREE.AdditiveBlending,
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      float a = hash(i);
+      float b = hash(i + vec2(1.0, 0.0));
+      float c = hash(i + vec2(0.0, 1.0));
+      float d = hash(i + vec2(1.0, 1.0));
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+    }
+
+    void main() {
+      vec2 uv = vUv * 2.0 - 1.0;
+      float r = length(uv);
+      if (r > 1.0) discard;
+
+      float theta = atan(uv.y, uv.x);
+      float n = noise(vec2(theta * 3.5 + uSeed * 6.0, r * 5.0 - uSeed * 4.0));
+      float rays = cos(theta * 7.0 + uSeed * 12.0 + n * 2.2) * 0.5 + 0.5;
+      rays = pow(rays, 1.8);
+
+      float falloff = pow(smoothstep(1.0, 0.0, r), 1.6);
+      float core = smoothstep(0.32, 0.0, r);
+      float intensity = (rays * (0.55 + 0.65 * n) * falloff * 1.9 + core * 1.6) * uAlpha;
+
+      vec3 col = mix(uOuterColor, uMidColor, clamp(falloff * 1.15, 0.0, 1.0));
+      col = mix(col, uCoreColor, clamp(core + rays * falloff * 0.45, 0.0, 1.0));
+
+      gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
+    }
+  `,
   transparent: true,
+  blending: THREE.AdditiveBlending,
   depthWrite: false,
+  side: THREE.DoubleSide,
 });
-muzzleFlash = new THREE.Sprite(flashMat);
+
+muzzleFlash = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), muzzleFlashMat);
 muzzleFlash.position.set(0, 0.02, -0.68);
-muzzleFlash.scale.set(0.32, 0.32, 1);
 muzzleFlash.visible = false;
 weaponGroup.add(muzzleFlash);
 
@@ -348,13 +470,13 @@ function getRandomSpawnPos() {
 }
 
 function spawnWave(waveNum) {
-  const count = 3 + Math.min(waveNum * 2, 9);
+  const count = 3 + Math.min(waveNum * 2, 7);
   for (let i = 0; i < count; i++) {
     const lane = targetLanes[i % targetLanes.length];
     const mesh = enemyTemplate ? enemyTemplate.clone() : createFallbackEnemy();
     const x = lane.minX + Math.random() * (lane.maxX - lane.minX);
-    mesh.position.set(x, 0, lane.z);
-    mesh.rotation.y = 0; // Face +Z toward firing line
+    mesh.position.set(x, lane.y || 0, lane.z);
+    mesh.rotation.y = 0;
     scene.add(mesh);
 
     const enemy = {
@@ -365,6 +487,12 @@ function spawnWave(waveNum) {
       dir: Math.random() < 0.5 ? 1 : -1,
       minX: lane.minX,
       maxX: lane.maxX,
+      hitFlash: 0,
+      hitFlashHead: false,
+      flinchPitch: 0,
+      flinchRoll: 0,
+      tagTimer: 0,
+      materials: [],
     };
 
     mesh.traverse((child) => {
@@ -372,6 +500,15 @@ function spawnWave(waveNum) {
         child.userData.enemy = enemy;
         if (!child.userData.hitbox) {
           child.userData.hitbox = 'body';
+        }
+        // Clone material per enemy so hit-flash only affects the struck target
+        if (child.material) {
+          child.material = child.material.clone();
+          enemy.materials.push({
+            mat: child.material,
+            origEmissive: child.material.emissive ? child.material.emissive.clone() : null,
+            origEmissiveIntensity: child.material.emissiveIntensity ?? 1,
+          });
         }
       }
     });
@@ -470,19 +607,32 @@ function shoot() {
   w.mag--;
   state.fireCooldown = w.fireRate;
   state.recoil = Math.min(state.recoil + w.recoilKick * config.weaponKick, 0.35);
-  const kickScale = state.isADS && !w.boltAction ? 0.55 : 1.0;
-  state.recoilPitch = Math.min(state.recoilPitch + w.recoilPitch * kickScale, 0.28);
-  state.recoilYaw = Math.max(
-    -0.06,
-    Math.min(0.06, state.recoilYaw + (Math.random() - 0.5) * w.recoilYaw * kickScale)
-  );
-  muzzleLight.intensity = w.id === 'sniper' ? 9 : 5;
+
+  // PUBG / Battlefield FSM + Vertical Climb + Horizontal Random Drift
+  const kickScale = state.isADS && !w.boltAction ? 0.65 : 1.0;
+  const fsmMult = state.burstCount === 0 && !w.boltAction ? config.fsm : 1.0;
+  state.recoilPitch = Math.min(state.recoilPitch + w.recoilPitch * fsmMult * kickScale, 0.28);
+
+  const horizBase = w.boltAction ? w.recoilYaw : config.horizRecoil;
+  const driftScale = state.burstCount >= 5 ? 1.5 : 1.0;
+  const horizKick =
+    ((Math.random() - 0.5) * 2 + state.horizDriftDir * 0.25) * horizBase * driftScale * kickScale;
+  state.recoilYaw = Math.max(-0.08, Math.min(0.08, state.recoilYaw + horizKick));
+
+  const flicker = 0.82 + Math.random() * 0.36;
+  muzzleLightPeak = (w.id === 'sniper' ? 85 : 36) * config.muzzleLightPower * flicker;
+  muzzleLight.intensity = muzzleLightPeak;
+  muzzleLight.color.copy(muzzleHotColor);
   muzzleFlash.position.z = w.id === 'sniper' ? -0.92 : -0.68;
-  const flashScale = w.id === 'sniper' ? 0.55 : 0.28 + Math.random() * 0.12;
+  const flashScale = (w.id === 'sniper' ? 1.55 : 0.85 + Math.random() * 0.35) * config.flashSize;
   muzzleFlash.scale.set(flashScale, flashScale, 1);
-  muzzleFlash.material.rotation = Math.random() * Math.PI * 2;
+  muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+  muzzleFlashMat.uniforms.uSeed.value = Math.random() * 100;
+  muzzleFlashMat.uniforms.uAlpha.value = 1.0;
   muzzleFlash.visible = true;
-  muzzleFlashTimer = 0.05;
+  muzzleFlashTimer = 0.06;
+  state.fovPulse = Math.min(8, state.fovPulse + (w.id === 'sniper' ? config.fovPunch : config.fovPunch * 0.22));
+  if (w.id === 'sniper') state.blastFlash = 1.0;
   state.shake = Math.min(1, state.shake + (w.id === 'sniper' ? 0.9 : 0.14));
   if (w.id === 'sniper') {
     sfx.playSniperShot();
@@ -491,13 +641,22 @@ function shoot() {
     ejectBrassCasing(false);
   }
 
-  // Spread
-  const spread = state.isADS ? w.spreadAds : w.spreadHip;
+  // Dynamic Spread (Threshold Curve: first 3 shots tight, then Bloom accumulates)
+  const baseSpread = state.isADS ? w.spreadAds : w.spreadHip;
+  const spread = baseSpread + (w.boltAction ? 0 : state.currentSpread);
   const ndc = new THREE.Vector2(
     (Math.random() - 0.5) * spread,
     (Math.random() - 0.5) * spread
   );
   raycaster.setFromCamera(ndc, camera);
+
+  // Accumulate burst & bloom for next shot
+  state.burstCount++;
+  state.burstResetTimer = 0.35;
+  if (!w.boltAction) {
+    const bloomAdd = state.burstCount <= 3 ? config.spreadPerShot * 0.25 : config.spreadPerShot;
+    state.currentSpread = Math.min(0.065, state.currentSpread + bloomAdd);
+  }
 
   if (w.id === 'sniper') {
     // PUBG-style ballistic projectile with travel time & subtle bullet drop
@@ -536,7 +695,15 @@ function shoot() {
       const enemy = firstEnemy.object.userData.enemy;
       const isHeadshot = firstEnemy.object.userData.hitbox === 'head';
       if (enemy) {
-        applyEnemyHit(enemy, isHeadshot, firstEnemy.point, w.damage, w.headshotDamage);
+        applyEnemyHit(
+          enemy,
+          isHeadshot,
+          firstEnemy.point,
+          w.damage,
+          w.headshotDamage,
+          raycaster.ray.direction.clone().normalize(),
+          false
+        );
       }
     } else if (firstWall) {
       endPos = firstWall.point;
@@ -562,17 +729,40 @@ function shoot() {
   updateHUD();
 }
 
-function applyEnemyHit(enemy, isHeadshot, hitPoint, bodyDmg, headDmg) {
+function applyEnemyHit(enemy, isHeadshot, hitPoint, bodyDmg, headDmg, shotDir, isSniper = false) {
   const dmg = isHeadshot ? headDmg : bodyDmg;
   enemy.hp -= dmg;
-  enemy.hitFlash = 0.1;
+
+  // 1. Real hit audio (armor metallic vs headshot crack)
+  sfx.playHit(isHeadshot);
+
+  // 2. Material Hit Flash
+  enemy.hitFlash = config.hitFlashTime;
+  enemy.hitFlashHead = isHeadshot;
+
+  // 3. Procedural Flinch & Tagging Slowdown
+  const heavyScale = isSniper || bodyDmg >= 80 ? 1.7 : 1.0;
+  const flinchAmp = (isHeadshot ? 0.34 : 0.2) * heavyScale * config.flinchStrength;
+  enemy.flinchPitch = Math.max(-0.55, enemy.flinchPitch - flinchAmp);
+  enemy.flinchRoll = (Math.random() < 0.5 ? -1 : 1) * flinchAmp * 0.55;
+  enemy.tagTimer = 0.2;
+
+  // 4. UI Hitmarker
   state.hitmarkerTimer = 0.12;
   hitmarker.classList.add('active');
   hitmarker.classList.toggle('headshot', isHeadshot);
-  spawnParticles(hitPoint, isHeadshot ? 0xf59e0b : 0xef4444, isHeadshot ? 14 : 6);
+
+  // 5. Surface-Differentiated Particles (Armor Sparks vs Headshot Overload)
+  if (isHeadshot) {
+    spawnParticles(hitPoint, 0xf59e0b, 14, { spread: 10, up: 6, size: 0.065, life: 0.4 });
+    spawnParticles(hitPoint, 0xff2a1a, 8, { spread: 8, up: 5, size: 0.055, life: 0.35 });
+  } else {
+    spawnParticles(hitPoint, 0xfef08a, 7, { spread: 9, up: 5, size: 0.045, life: 0.28 });
+    spawnParticles(hitPoint, 0xe2e8f0, 4, { spread: 7, up: 4, size: 0.04, life: 0.25 });
+  }
 
   if (enemy.hp <= 0) {
-    killEnemy(enemy, isHeadshot);
+    killEnemy(enemy, isHeadshot, shotDir, isSniper);
   }
 }
 
@@ -595,16 +785,79 @@ function showKillBanner({ icon, title, color, voice, highTier = false }) {
   }, 1680);
 }
 
-function killEnemy(enemy, isHeadshot) {
+function shatterEnemyParts(enemy, isHeadshot, shotDir, isSniper) {
+  enemy.mesh.updateMatrixWorld(true);
+  const center = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+  const pushDir = shotDir ? shotDir.clone().normalize() : new THREE.Vector3(0, 0, -1);
+  const power = isSniper ? 1.85 : 1.0;
+
+  const meshes = [];
+  enemy.mesh.traverse((child) => {
+    if (child.isMesh) meshes.push(child);
+  });
+
+  const wp = new THREE.Vector3();
+  const wq = new THREE.Quaternion();
+  const ws = new THREE.Vector3();
+
+  for (const part of meshes) {
+    part.getWorldPosition(wp);
+    part.getWorldQuaternion(wq);
+    part.getWorldScale(ws);
+
+    scene.add(part);
+    part.position.copy(wp);
+    part.quaternion.copy(wq);
+    part.scale.copy(ws);
+
+    const outward = new THREE.Vector3().subVectors(wp, center);
+    if (outward.lengthSq() < 0.001) outward.set(Math.random() - 0.5, 0.5, Math.random() - 0.5);
+    outward.normalize();
+
+    const isHeadPart = part.userData.hitbox === 'head';
+    const headBoost = isHeadshot && isHeadPart ? 2.1 : 1.0;
+
+    const vel = new THREE.Vector3()
+      .addScaledVector(pushDir, (4.2 + Math.random() * 3.5) * power * headBoost)
+      .addScaledVector(outward, (2.2 + Math.random() * 2.8) * power);
+    vel.y += (2.8 + Math.random() * 3.2) * headBoost;
+
+    const rotVel = new THREE.Vector3(
+      (Math.random() - 0.5) * 14 * headBoost,
+      (Math.random() - 0.5) * 14 * headBoost,
+      (Math.random() - 0.5) * 14 * headBoost
+    );
+
+    debrisParts.push({
+      mesh: part,
+      baseScale: ws.clone(),
+      vel,
+      rotVel,
+      radius: 0.16,
+      life: config.corpseLife + Math.random() * 0.6,
+      resting: false,
+    });
+  }
+
+  // Cap active debris count for smooth 60fps
+  while (debrisParts.length > 160) {
+    const oldest = debrisParts.shift();
+    scene.remove(oldest.mesh);
+  }
+}
+
+function killEnemy(enemy, isHeadshot, shotDir, isSniper = false) {
   const idx = enemies.indexOf(enemy);
   if (idx === -1) return;
   enemies.splice(idx, 1);
-  const center = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0));
-  const es = config.explosionScale;
-  spawnParticles(center, 0xef4444, Math.round(36 * es), { spread: 16 * es, up: 9 * es, size: 0.13, life: 0.85 });
-  spawnParticles(center, 0xf97316, Math.round(26 * es), { spread: 18 * es, up: 10 * es, size: 0.10, life: 0.75 });
-  spawnParticles(center, 0xfde047, Math.round(16 * es), { spread: 20 * es, up: 11 * es, size: 0.08, life: 0.6 });
-  spawnParticles(center, 0x334155, Math.round(16 * es), { spread: 14 * es, up: 8 * es, size: 0.15, life: 0.95 });
+
+  // Micro Hitstop on kill for tactile weight
+  if (config.hitstopMs > 0) {
+    state.hitstopTimer = (config.hitstopMs / 1000) * (isSniper || isHeadshot ? 1.35 : 1.0);
+  }
+
+  // Detach all 18 real robot armor parts with directional physics & floor bounce
+  shatterEnemyParts(enemy, isHeadshot, shotDir, isSniper);
   scene.remove(enemy.mesh);
 
   state.kills++;
@@ -726,16 +979,16 @@ function resetGame() {
   state.kills = 0;
   state.wave = 1;
   weapons[0].mag = weapons[0].magSize;
-  weapons[0].reserve = 120;
+  weapons[0].reserve = 100000;
   weapons[1].mag = weapons[1].magSize;
-  weapons[1].reserve = 30;
+  weapons[1].reserve = 100000;
   state.isReloading = false;
   state.isGameOver = false;
   state.yaw = 0;
   state.pitch = 0;
   state.velocity.set(0, 0, 0);
 
-  camera.position.set(0, PLAYER_HEIGHT, 15);
+  camera.position.copy(currentSpawnPos);
   reloadBanner.classList.add('hidden');
   finalStats.classList.add('hidden');
   spawnWave(1);
@@ -757,13 +1010,67 @@ function gameOver() {
   startBtn.textContent = '重新开始';
 }
 
-// Collision Resolution
+// Floor Height (Ground + Ramps + Platforms) & Ladder Check
+function getFloorHeight(x, z, feetY) {
+  let floorY = 0;
+
+  // Check ramps
+  for (const r of ramps) {
+    if (x >= r.xMin - 0.3 && x <= r.xMax + 0.3) {
+      const zMin = Math.min(r.zStart, r.zEnd);
+      const zMax = Math.max(r.zStart, r.zEnd);
+      if (z >= zMin - 0.25 && z <= zMax + 0.25) {
+        const t = Math.max(0, Math.min(1, (z - r.zStart) / (r.zEnd - r.zStart)));
+        const rampY = r.yStart + (r.yEnd - r.yStart) * t;
+        if (rampY <= feetY + 0.65 && rampY > floorY) {
+          floorY = rampY;
+        }
+      }
+    }
+  }
+
+  // Check platform tops
+  for (const box of colliders) {
+    if (
+      x >= box.min.x - PLAYER_RADIUS * 0.7 &&
+      x <= box.max.x + PLAYER_RADIUS * 0.7 &&
+      z >= box.min.z - PLAYER_RADIUS * 0.7 &&
+      z <= box.max.z + PLAYER_RADIUS * 0.7
+    ) {
+      if (box.max.y <= feetY + 0.55 && box.max.y > floorY) {
+        floorY = box.max.y;
+      }
+    }
+  }
+
+  return floorY;
+}
+
+function isOnLadder(pos) {
+  const feetY = pos.y - PLAYER_HEIGHT;
+  for (const l of ladders) {
+    if (
+      pos.x >= l.xMin &&
+      pos.x <= l.xMax &&
+      pos.z >= l.zMin &&
+      pos.z <= l.zMax &&
+      feetY >= l.yMin - 0.2 &&
+      feetY <= l.yMax
+    ) {
+      return l;
+    }
+  }
+  return null;
+}
+
+// Collision Resolution (ignores step-up platforms <= feetY + 0.55)
 function resolveHorizontalCollisions(pos) {
   pos.x = Math.max(-arenaHalf, Math.min(arenaHalf, pos.x));
   pos.z = Math.max(-arenaHalf, Math.min(arenaHalf, pos.z));
 
+  const feetY = pos.y - PLAYER_HEIGHT;
   const playerBox = new THREE.Box3(
-    new THREE.Vector3(pos.x - PLAYER_RADIUS, pos.y - PLAYER_HEIGHT + 0.2, pos.z - PLAYER_RADIUS),
+    new THREE.Vector3(pos.x - PLAYER_RADIUS, feetY + 0.55, pos.z - PLAYER_RADIUS),
     new THREE.Vector3(pos.x + PLAYER_RADIUS, pos.y + 0.1, pos.z + PLAYER_RADIUS)
   );
 
@@ -780,7 +1087,7 @@ function resolveHorizontalCollisions(pos) {
       else if (minOverlap === overlapZ1) pos.z += overlapZ1;
       else pos.z -= overlapZ2;
 
-      playerBox.min.set(pos.x - PLAYER_RADIUS, pos.y - PLAYER_HEIGHT + 0.2, pos.z - PLAYER_RADIUS);
+      playerBox.min.set(pos.x - PLAYER_RADIUS, feetY + 0.55, pos.z - PLAYER_RADIUS);
       playerBox.max.set(pos.x + PLAYER_RADIUS, pos.y + 0.1, pos.z + PLAYER_RADIUS);
     }
   }
@@ -793,6 +1100,10 @@ const resetters = [
   bindSlider('camRoll', 2),
   bindSlider('recover', 1),
   bindSlider('weaponKick', 1),
+  bindSlider('fsm', 1),
+  bindSlider('horizRecoil', 3),
+  bindSlider('spreadPerShot', 3),
+  bindSlider('spreadRecover', 1),
   bindSlider('casingSpeed', 1),
   bindSlider('sens', 1),
   bindSlider('sfxVol', 1),
@@ -802,7 +1113,18 @@ const resetters = [
   bindSlider('holeLife', 1),
   bindSlider('holeSize', 1),
   bindSlider('enemySpeed', 1),
-  bindSlider('explosionScale', 1),
+  bindSlider('hitFlashTime', 2),
+  bindSlider('flinchStrength', 1),
+  bindSlider('taggingSlow', 2),
+  bindSlider('flashSize', 1),
+  bindSlider('sprintFov', 0),
+  bindSlider('fovPunch', 1),
+  bindSlider('weaponSway', 1),
+  bindSlider('camMotion', 1),
+  bindSlider('corpseLife', 1),
+  bindSlider('hitstopMs', 0),
+  bindSlider('muzzleLightPower', 1),
+  bindSlider('ambientLight', 2),
 ];
 
 function toggleTuningPanel() {
@@ -1060,6 +1382,11 @@ document.addEventListener('mousemove', (e) => {
   state.yaw -= e.movementX * sensitivity;
   state.pitch -= e.movementY * sensitivity;
   state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch));
+
+  // Weapon inertia sway from mouse turn velocity
+  const swayMult = (state.isADS ? 0.25 : 1.0) * config.weaponSway;
+  state.swayX = Math.max(-0.045, Math.min(0.045, state.swayX - e.movementX * 0.00035 * swayMult));
+  state.swayY = Math.max(-0.035, Math.min(0.035, state.swayY + e.movementY * 0.00035 * swayMult));
 });
 
 document.addEventListener('mousedown', (e) => {
@@ -1110,17 +1437,47 @@ window.addEventListener('resize', () => {
 
 // Main Loop
 const clock = new THREE.Clock();
-camera.position.set(0, PLAYER_HEIGHT, 15);
+loadMap('range');
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+
+  // Micro Hitstop: briefly freeze world sim on kill while keeping camera/input smooth
+  let simDt = rawDt;
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - rawDt);
+    simDt = 0;
+  }
+  const dt = rawDt;
 
   if (state.isPlaying) {
-    // Camera orientation (single crisp directional kick on shot, smooth recovery)
-    const recover = Math.min(1, dt * config.recover);
+    // Burst reset timer & exponential spread decay
+    if (state.burstResetTimer > 0) {
+      state.burstResetTimer -= dt;
+      if (state.burstResetTimer <= 0) {
+        state.burstCount = 0;
+        state.horizDriftDir = Math.random() < 0.5 ? 1 : -1;
+      }
+    }
+    if (!state.isFiring && state.currentSpread > 0) {
+      state.currentSpread *= Math.exp(-config.spreadRecover * dt);
+      if (state.currentSpread < 0.0002) state.currentSpread = 0;
+    }
+
+    // Two-stage recoil recovery (slower while firing for spray control, faster when stopped)
+    const recoverRate = state.isFiring ? config.recover * 0.45 : config.recover;
+    const recover = Math.min(1, dt * recoverRate);
     state.recoilPitch += (0 - state.recoilPitch) * recover;
     state.recoilYaw += (0 - state.recoilYaw) * recover;
+
+    // Strafe Roll (capped ~1.2 deg for comfort)
+    let strafeInput = 0;
+    if (keys['KeyD']) strafeInput += 1;
+    if (keys['KeyA']) strafeInput -= 1;
+    if (touchMove.x !== 0) strafeInput = touchMove.x;
+    const targetStrafeRoll = -strafeInput * 0.021 * config.camMotion;
+    state.strafeRoll += (targetStrafeRoll - state.strafeRoll) * Math.min(1, dt * 10);
 
     camera.rotation.order = 'YXZ';
     camera.rotation.y = state.yaw + state.recoilYaw;
@@ -1128,7 +1485,7 @@ function animate() {
       -Math.PI / 2 + 0.05,
       Math.min(Math.PI / 2 - 0.05, state.pitch + state.recoilPitch)
     );
-    camera.rotation.z = state.recoilPitch * config.camRoll;
+    camera.rotation.z = state.recoilPitch * config.camRoll + state.strafeRoll;
 
     // Movement
     const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
@@ -1148,19 +1505,48 @@ function animate() {
     const speed = keys['ShiftLeft'] && !state.isADS ? 10.5 : state.isADS ? 4.5 : 7.0;
     camera.position.addScaledVector(moveDir, speed * dt);
 
-    // Jump & Gravity
-    if (keys['Space'] && state.onGround) {
-      state.velocity.y = JUMP_SPEED;
-      state.onGround = false;
-    }
-    state.velocity.y -= GRAVITY * dt;
-    camera.position.y += state.velocity.y * dt;
+    // Jump, Ladder Climbing, Slopes & Landing Spring Dip
+    const wasOnGround = state.onGround;
+    const ladder = isOnLadder(camera.position);
+    const climbingUp = ladder && (keys['KeyW'] || keys['Space'] || touchMove.y > 0.3);
+    const climbingDown = ladder && (keys['KeyS'] || touchMove.y < -0.3);
 
-    if (camera.position.y <= PLAYER_HEIGHT) {
-      camera.position.y = PLAYER_HEIGHT;
+    if (ladder && (climbingUp || climbingDown)) {
+      state.velocity.y = climbingUp ? 4.5 : -3.8;
+      state.onGround = false;
+      camera.position.y += state.velocity.y * dt;
+      if (camera.position.y - PLAYER_HEIGHT >= ladder.yMax - 0.1) {
+        camera.position.z -= 0.45; // Step cleanly onto top platform
+      }
+    } else {
+      if (keys['Space'] && state.onGround) {
+        state.velocity.y = JUMP_SPEED;
+        state.onGround = false;
+      }
+      state.velocity.y -= GRAVITY * dt;
+      camera.position.y += state.velocity.y * dt;
+    }
+
+    const baseFeetY = camera.position.y - PLAYER_HEIGHT;
+    const floorY = getFloorHeight(camera.position.x, camera.position.z, baseFeetY);
+    const minEyeY = floorY + PLAYER_HEIGHT;
+
+    if (camera.position.y <= minEyeY) {
+      if (!wasOnGround && state.velocity.y < -2) {
+        state.landVel = Math.max(-1.6, state.velocity.y * 0.14) * config.camMotion;
+      }
+      camera.position.y = minEyeY;
       state.velocity.y = 0;
       state.onGround = true;
+    } else if (!ladder) {
+      state.onGround = false;
     }
+
+    // Spring-damper for landing dip
+    const dipAccel = -140 * state.landDip - 16 * state.landVel;
+    state.landVel += dipAccel * dt;
+    state.landDip += state.landVel * dt;
+    camera.position.y = Math.max(minEyeY - 0.25, camera.position.y + state.landDip);
 
     resolveHorizontalCollisions(camera.position);
 
@@ -1223,21 +1609,39 @@ function animate() {
       }
     }
 
-    // ADS FOV, Sniper Scope & Weapon Animation
+    // ADS FOV, Sprint FOV, FOV Punch, Dynamic Vignette & Weapon Animation
     const canADS = state.isADS && !state.isReloading && state.boltTimer <= 0 && state.switchTimer <= 0;
     const scoping = canADS && w.useScope;
     sniperScopeEl.classList.toggle('hidden', !scoping);
     crosshair.classList.toggle('hidden', canADS);
     weaponGroup.visible = !scoping;
 
-    const targetFov = canADS ? w.adsFov : 75;
+    // Lightweight Post-Processing: ADS Tunnel Vignette + Sniper Blast Edge Pulse
+    adsVignette.style.opacity = canADS && !scoping ? '0.65' : '0';
+    if (state.blastFlash > 0) {
+      state.blastFlash = Math.max(0, state.blastFlash - dt * 7.5);
+      blastFlashEl.style.opacity = state.blastFlash.toFixed(2);
+    }
+
+    const isSprinting = keys['ShiftLeft'] && !canADS && moveDir.lengthSq() > 0 && state.onGround;
+    state.fovPulse *= Math.exp(-16 * dt);
+    if (state.fovPulse < 0.02) state.fovPulse = 0;
+
+    const targetFov = (canADS ? w.adsFov : 75 + (isSprinting ? config.sprintFov : 0)) + state.fovPulse;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
     camera.updateProjectionMatrix();
 
     state.recoil = Math.max(0, state.recoil - dt * 0.45);
-    muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 55);
+    if (muzzleLight.intensity > 0.05) {
+      muzzleLight.intensity *= Math.exp(-26 * dt);
+      const t = Math.max(0, Math.min(1, muzzleLight.intensity / Math.max(1, muzzleLightPeak)));
+      muzzleLight.color.copy(muzzleCoolColor).lerp(muzzleHotColor, t);
+    } else {
+      muzzleLight.intensity = 0;
+    }
     if (muzzleFlashTimer > 0) {
       muzzleFlashTimer -= dt;
+      muzzleFlashMat.uniforms.uAlpha.value = Math.max(0, muzzleFlashTimer / 0.06);
       if (muzzleFlashTimer <= 0) muzzleFlash.visible = false;
     }
 
@@ -1245,6 +1649,13 @@ function animate() {
     if (moving) state.bobTime += dt * (keys['ShiftLeft'] ? 12 : 8);
     const bobX = moving ? Math.cos(state.bobTime) * 0.008 : 0;
     const bobY = moving ? Math.abs(Math.sin(state.bobTime)) * 0.01 : 0;
+
+    // Weapon Inertia Sway + Subtle Breathing
+    state.breathTime += dt;
+    const breathAmp = (canADS ? 0.0012 : 0.003) * config.weaponSway;
+    const breathY = Math.sin(state.breathTime * 2.1) * breathAmp;
+    state.swayX += (0 - state.swayX) * Math.min(1, dt * 9);
+    state.swayY += (0 - state.swayY) * Math.min(1, dt * 9);
 
     // Bolt-cycle weapon tilt & pull animation
     let boltRoll = 0;
@@ -1258,18 +1669,21 @@ function animate() {
       boltZ = Math.sin(p * Math.PI * 2) * 0.04;
     }
 
-    const targetX = canADS ? 0 : 0.24;
-    const targetY = (canADS ? -0.108 : -0.22) + switchY;
+    const targetX = (canADS ? 0 : 0.24) + state.swayX;
+    const targetY = (canADS ? -0.108 : -0.22) + switchY + state.swayY + breathY + state.landDip * 0.45;
     const targetZ = (canADS ? -0.24 : -0.42) + state.recoil + boltZ;
 
     weaponGroup.position.x += (targetX + bobX - weaponGroup.position.x) * Math.min(1, dt * 16);
     weaponGroup.position.y += (targetY - bobY - weaponGroup.position.y) * Math.min(1, dt * 20);
     weaponGroup.position.z += (targetZ - weaponGroup.position.z) * Math.min(1, dt * 20);
-    weaponGroup.rotation.x = state.recoil * 1.6 + boltPitch + switchPitch;
-    weaponGroup.rotation.z = boltRoll;
+    weaponGroup.rotation.x = state.recoil * 1.6 + boltPitch + switchPitch + state.swayY * 1.4;
+    weaponGroup.rotation.y = state.swayX * 1.8;
+    weaponGroup.rotation.z = boltRoll - state.swayX * 1.2;
 
-    // Crosshair spread & enemy target detection
-    const chGap = state.isADS ? 3 : 6 + state.recoil * 80 + (moving ? 4 : 0);
+    // Crosshair spread & enemy target detection (synced with dynamic Bloom)
+    const chGap = state.isADS
+      ? 3
+      : 6 + state.recoil * 60 + state.currentSpread * 380 + (moving ? 4 : 0);
     crosshair.style.setProperty('--gap', `${chGap}px`);
 
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
@@ -1290,15 +1704,53 @@ function animate() {
       damageVignette.style.opacity = state.damageFlash.toFixed(2);
     }
 
-    // Update Moving Targets (strafe left & right along range rails, no shooting)
+    // Update Moving Targets (strafe + Hit Flash + Procedural Flinch + Tagging)
     for (const enemy of enemies) {
-      enemy.mesh.position.x += enemy.dir * enemy.speed * config.enemySpeed * dt;
+      // Tagging slowdown on hit
+      let tagMult = 1.0;
+      if (enemy.tagTimer > 0) {
+        enemy.tagTimer = Math.max(0, enemy.tagTimer - dt);
+        tagMult = 1 - config.taggingSlow;
+      }
+
+      enemy.mesh.position.x += enemy.dir * enemy.speed * config.enemySpeed * tagMult * dt;
       if (enemy.mesh.position.x >= enemy.maxX) {
         enemy.mesh.position.x = enemy.maxX;
         enemy.dir = -1;
       } else if (enemy.mesh.position.x <= enemy.minX) {
         enemy.mesh.position.x = enemy.minX;
         enemy.dir = 1;
+      }
+
+      // Procedural Flinch spring recovery
+      const flinchRecover = Math.min(1, dt * 14);
+      enemy.flinchPitch += (0 - enemy.flinchPitch) * flinchRecover;
+      enemy.flinchRoll += (0 - enemy.flinchRoll) * flinchRecover;
+      enemy.mesh.rotation.x = enemy.flinchPitch;
+      enemy.mesh.rotation.z = enemy.flinchRoll;
+
+      // Material Hit Flash update
+      if (enemy.hitFlash > 0) {
+        enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+        const ratio = config.hitFlashTime > 0 ? enemy.hitFlash / config.hitFlashTime : 0;
+        const flashColor = enemy.hitFlashHead ? 0xffaa00 : 0xffffff;
+        for (const item of enemy.materials) {
+          if (item.mat.emissive && item.origEmissive) {
+            if (ratio > 0) {
+              item.mat.emissive.setHex(flashColor);
+              item.mat.emissiveIntensity = 1.8 * ratio;
+            } else {
+              item.mat.emissive.copy(item.origEmissive);
+              item.mat.emissiveIntensity = item.origEmissiveIntensity;
+            }
+          }
+        }
+      }
+
+      // Low-HP (<40%) occasional damage sparks
+      if (enemy.hp < enemy.maxHp * 0.4 && Math.random() < dt * 4) {
+        const sparkPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+        spawnParticles(sparkPos, 0xf59e0b, 2, { spread: 4, up: 3, size: 0.04, life: 0.25 });
       }
     }
   }
@@ -1329,7 +1781,15 @@ function animate() {
         const enemy = firstEnemy.object.userData.enemy;
         const isHeadshot = firstEnemy.object.userData.hitbox === 'head';
         if (enemy) {
-          applyEnemyHit(enemy, isHeadshot, firstEnemy.point, b.damage, b.headshotDamage);
+          applyEnemyHit(
+            enemy,
+            isHeadshot,
+            firstEnemy.point,
+            b.damage,
+            b.headshotDamage,
+            b.vel.clone().normalize(),
+            true
+          );
         }
         hitSomething = true;
       } else if (firstWall) {
@@ -1370,6 +1830,49 @@ function animate() {
     if (tracers[i].life <= 0) {
       scene.remove(tracers[i].line);
       tracers.splice(i, 1);
+    }
+  }
+
+  // Update Shattered Robot Debris (Euler Gravity + Floor Bounce + Settle + Shrink Fade)
+  for (let i = debrisParts.length - 1; i >= 0; i--) {
+    const p = debrisParts[i];
+    p.life -= simDt;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      debrisParts.splice(i, 1);
+      continue;
+    }
+
+    if (!p.resting && simDt > 0) {
+      p.vel.y -= 22 * simDt;
+      p.vel.x *= Math.pow(0.985, simDt * 60);
+      p.vel.z *= Math.pow(0.985, simDt * 60);
+
+      p.mesh.position.addScaledVector(p.vel, simDt);
+      p.mesh.rotation.x += p.rotVel.x * simDt;
+      p.mesh.rotation.y += p.rotVel.y * simDt;
+      p.mesh.rotation.z += p.rotVel.z * simDt;
+
+      // Floor collision & bounce
+      if (p.mesh.position.y <= p.radius) {
+        p.mesh.position.y = p.radius;
+        p.vel.y = -p.vel.y * 0.46;
+        p.vel.x *= 0.76;
+        p.vel.z *= 0.76;
+        p.rotVel.multiplyScalar(0.75);
+
+        if (Math.abs(p.vel.y) < 0.7 && Math.hypot(p.vel.x, p.vel.z) < 0.35) {
+          p.vel.set(0, 0, 0);
+          p.rotVel.set(0, 0, 0);
+          p.resting = true;
+        }
+      }
+    }
+
+    // Smooth shrink-out over final 0.6s
+    if (p.life < 0.6) {
+      const s = Math.max(0.01, p.life / 0.6);
+      p.mesh.scale.copy(p.baseScale).multiplyScalar(s);
     }
   }
 

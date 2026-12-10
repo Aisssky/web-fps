@@ -15,6 +15,8 @@
     <!-- HUD -->
     <div id="hud" class="hidden">
       <div id="damage-vignette"></div>
+      <div id="ads-vignette"></div>
+      <div id="blast-flash"></div>
 
       <!-- Top Bar -->
       <div class="hud-top">
@@ -85,9 +87,9 @@
         <div class="weapon-hud">
           <div id="weapon-name" class="weapon-name">[1] VANGUARD AR</div>
           <div class="ammo-box">
-            <span id="ammo-mag" class="ammo-mag">30</span>
+            <span id="ammo-mag" class="ammo-mag">200</span>
             <span class="ammo-sep">/</span>
-            <span id="ammo-reserve" class="ammo-reserve">120</span>
+            <span id="ammo-reserve" class="ammo-reserve">100000</span>
           </div>
         </div>
       </div>
@@ -134,6 +136,11 @@
           <div>波次: <strong id="final-wave">1</strong></div>
         </div>
 
+        <div class="map-selector">
+          <button id="map-range-btn" class="map-btn active" type="button">🎯 射击靶场 (默认)</button>
+          <button id="map-tactical-btn" class="map-btn" type="button">🏢 20×20 战术关卡</button>
+        </div>
+
         <button id="start-btn" class="primary-btn">点击开始战斗</button>
 
         <div class="controls-grid">
@@ -178,6 +185,22 @@
           <input id="cfg-weaponKick" type="range" min="0" max="2.5" step="0.1" value="1.2" />
         </label>
         <label>
+          <span>首发倍率 (FSM) <strong id="val-fsm">1.5</strong></span>
+          <input id="cfg-fsm" type="range" min="1.0" max="2.5" step="0.1" value="1.5" />
+        </label>
+        <label>
+          <span>水平后坐力强度 <strong id="val-horizRecoil">0.018</strong></span>
+          <input id="cfg-horizRecoil" type="range" min="0" max="0.06" step="0.002" value="0.018" />
+        </label>
+        <label>
+          <span>单发散布增量 (Bloom) <strong id="val-spreadPerShot">0.004</strong></span>
+          <input id="cfg-spreadPerShot" type="range" min="0" max="0.015" step="0.001" value="0.004" />
+        </label>
+        <label>
+          <span>散布恢复速度 <strong id="val-spreadRecover">8.0</strong></span>
+          <input id="cfg-spreadRecover" type="range" min="2" max="20" step="0.5" value="8.0" />
+        </label>
+        <label>
           <span>弹壳抛出速度 <strong id="val-casingSpeed">1.0</strong></span>
           <input id="cfg-casingSpeed" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
         </label>
@@ -190,8 +213,8 @@
           <input id="cfg-sfxVol" type="range" min="0" max="2.0" step="0.1" value="1.0" />
         </label>
         <label>
-          <span>击杀语音音量 <strong id="val-voiceVol">2.4</strong></span>
-          <input id="cfg-voiceVol" type="range" min="0" max="4.0" step="0.1" value="2.4" />
+          <span>击杀语音音量 <strong id="val-voiceVol">3.8</strong></span>
+          <input id="cfg-voiceVol" type="range" min="0" max="4.0" step="0.1" value="3.8" />
         </label>
         <label>
           <span>狙击子弹初速 (m/s) <strong id="val-sniperSpeed">280</strong></span>
@@ -214,8 +237,52 @@
           <input id="cfg-enemySpeed" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
         </label>
         <label>
-          <span>爆炸粒子规模倍率 <strong id="val-explosionScale">1.0</strong></span>
-          <input id="cfg-explosionScale" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+          <span>受击闪白时长 (秒) <strong id="val-hitFlashTime">0.13</strong></span>
+          <input id="cfg-hitFlashTime" type="range" min="0" max="0.25" step="0.01" value="0.13" />
+        </label>
+        <label>
+          <span>受击硬直幅度 <strong id="val-flinchStrength">1.6</strong></span>
+          <input id="cfg-flinchStrength" type="range" min="0" max="2.5" step="0.1" value="1.6" />
+        </label>
+        <label>
+          <span>受击减速比例 (Tagging) <strong id="val-taggingSlow">0.75</strong></span>
+          <input id="cfg-taggingSlow" type="range" min="0" max="0.9" step="0.05" value="0.75" />
+        </label>
+        <label>
+          <span>枪口火光大小倍率 <strong id="val-flashSize">0.5</strong></span>
+          <input id="cfg-flashSize" type="range" min="0.2" max="2.5" step="0.1" value="0.5" />
+        </label>
+        <label>
+          <span>冲刺 FOV 增量 (°) <strong id="val-sprintFov">10</strong></span>
+          <input id="cfg-sprintFov" type="range" min="0" max="15" step="1" value="10" />
+        </label>
+        <label>
+          <span>击发 FOV 冲击 (°) <strong id="val-fovPunch">3.5</strong></span>
+          <input id="cfg-fovPunch" type="range" min="0" max="6" step="0.5" value="3.5" />
+        </label>
+        <label>
+          <span>武器惯性滞后 <strong id="val-weaponSway">1.7</strong></span>
+          <input id="cfg-weaponSway" type="range" min="0" max="2.5" step="0.1" value="1.7" />
+        </label>
+        <label>
+          <span>镜头姿态幅度 (横移/落地) <strong id="val-camMotion">1.0</strong></span>
+          <input id="cfg-camMotion" type="range" min="0" max="2.0" step="0.1" value="1.0" />
+        </label>
+        <label>
+          <span>残骸留存时间 (秒) <strong id="val-corpseLife">3.5</strong></span>
+          <input id="cfg-corpseLife" type="range" min="1.0" max="10.0" step="0.5" value="3.5" />
+        </label>
+        <label>
+          <span>击杀微顿帧 (ms) <strong id="val-hitstopMs">30</strong></span>
+          <input id="cfg-hitstopMs" type="range" min="0" max="80" step="5" value="30" />
+        </label>
+        <label>
+          <span>火光照亮环境强度 <strong id="val-muzzleLightPower">1.2</strong></span>
+          <input id="cfg-muzzleLightPower" type="range" min="0" max="2.5" step="0.1" value="1.2" />
+        </label>
+        <label>
+          <span>场景环境亮度 <strong id="val-ambientLight">0.75</strong></span>
+          <input id="cfg-ambientLight" type="range" min="0.2" max="1.5" step="0.05" value="0.75" />
         </label>
       </div>
       <div class="tuning-footer">

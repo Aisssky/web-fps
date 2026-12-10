@@ -10,6 +10,8 @@ class SoundFX {
       sniper_reload: './audio/sniper_reload.mp3',
       sniper_bolt: './audio/sniper_bolt.mp3',
       switch: './audio/switch.ogg',
+      hit_armor: './audio/hit_armor.mp3',
+      hit_head: './audio/hit_head.mp3',
       voice_headshot: './audio/voice_headshot.m4a',
       voice_double: './audio/voice_double.m4a',
       voice_multi: './audio/voice_multi.m4a',
@@ -19,7 +21,7 @@ class SoundFX {
     };
     this.currentVoiceSrc = null;
     this.sfxVolume = 1.0;
-    this.voiceVolume = 2.4;
+    this.voiceVolume = 3.8;
   }
 
   ensureContext() {
@@ -87,6 +89,14 @@ class SoundFX {
 
   playSwitch() {
     this.playBuffer('switch', { volume: 0.75 });
+  }
+
+  playHit(isHeadshot = false) {
+    if (isHeadshot) {
+      this.playBuffer('hit_head', { volume: 0.9, rate: 1.05 + Math.random() * 0.08 });
+    } else {
+      this.playBuffer('hit_armor', { volume: 0.65, rate: 0.95 + Math.random() * 0.12 });
+    }
   }
 
   announceKill(voiceKey, isHighTier = false) {

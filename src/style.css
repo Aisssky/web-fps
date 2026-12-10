@@ -43,6 +43,23 @@ body {
   transition: opacity 0.15s ease-out;
 }
 
+#ads-vignette {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, transparent 48%, rgba(5, 8, 15, 0.72) 100%);
+  opacity: 0;
+  transition: opacity 0.16s ease-out;
+  pointer-events: none;
+}
+
+#blast-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, transparent 58%, rgba(255, 90, 30, 0.28) 88%, rgba(30, 144, 255, 0.22) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
 .hud-top {
   position: fixed;
   top: 20px;
@@ -528,6 +545,31 @@ body {
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.12s ease;
   margin-bottom: 24px;
+}
+
+.map-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.map-btn {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.map-btn.active {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
 }
 
 .primary-btn:hover {

@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>对照板</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  静态对照板。复制本文件，只改 BOARD。
+  图片用相对路径，和 html 放在一起。直接用浏览器打开，不需要服务器。
+  第一项 ref:true 是参考格。cond 与 criteria 一一对应：yes / part / no / unk。
+  有 img 才能悬停放大、点击后与参考全屏并排。
+-->
+<style>
+  :root { --paper:#e6dfd2; --ink:#1c2422; --sea:#1a4d57; --mute:#6e675c; --line:#c9c0b0; --card:#f4efe6; --yes:#1e6a45; --part:#8a5a12; --no:#8d3b2f; }
+  * { box-sizing: border-box; }
+  body { margin:0; color:var(--ink); background:linear-gradient(#efe8db,#e6dfd2 18rem); font:15px/1.45 ui-sans-serif, sans-serif; }
+  header { display:flex; justify-content:space-between; gap:24px; align-items:end; padding:22px 22px 8px; }
+  h1 { margin:0; font:520 32px/1.1 ui-serif, serif; letter-spacing:-.03em; }
+  header p { margin:6px 0 0; max-width:46rem; color:var(--mute); }
+  .meta { color:var(--sea); font-size:13px; }
+  .filters { display:flex; gap:8px; padding:8px 22px 0; }
+  button { font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line); padding:6px 10px; cursor:pointer; }
+  .filters button[aria-pressed="true"] { color:var(--paper); background:var(--ink); border-color:var(--ink); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; padding:14px 22px 40px; }
+  .card { display:flex; flex-direction:column; min-width:0; padding:10px; background:var(--card); border:1px solid var(--line); }
+  .card[hidden] { display:none; }
+  .card.ref { border:3px solid var(--sea); }
+  .kicker { color:var(--sea); font-size:11px; letter-spacing:.16em; text-transform:uppercase; }
+  h2 { margin:8px 0 0; font:640 22px/1.2 ui-serif, serif; }
+  .note { margin:4px 0 8px; color:var(--mute); font-size:13.5px; }
+  .frame { display:grid; place-items:center; aspect-ratio:16/9; overflow:hidden; color:var(--mute); font-size:13px; letter-spacing:.08em; background:repeating-linear-gradient(-45deg,#d9d1c3 0 8px,#e7e0d4 0 16px); }
+  .frame.has-img { cursor:zoom-in; }
+  .frame img { width:100%; height:100%; object-fit:cover; display:block; }
+  .conds { display:flex; flex-wrap:wrap; gap:6px; margin-top:auto; }
+  .chip { padding:3px 7px; border:1px solid; border-radius:999px; font-size:12px; }
+  .yes { color:var(--yes); } .part { color:var(--part); } .no { color:var(--no); } .unk { color:var(--mute); }
+  a { color:var(--sea); font-size:12.5px; }
+  .hover { position:fixed; z-index:40; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--card); box-shadow:0 16px 48px rgba(28,36,34,.28); pointer-events:none; transition:left .2s cubic-bezier(.2,.8,.2,1), top .2s cubic-bezier(.2,.8,.2,1), width .2s cubic-bezier(.2,.8,.2,1), height .2s cubic-bezier(.2,.8,.2,1), transform .22s cubic-bezier(.2,.8,.2,1); }
+  .hover[hidden], .viewer[hidden] { display:none; }
+  .hover img { width:100%; height:100%; object-fit:contain; display:block; background:#e7e0d4; }
+  .cap { position:absolute; left:0; right:0; bottom:0; padding:4px 8px; font-size:11px; background:linear-gradient(transparent,rgba(230,223,210,.92)); }
+  .viewer { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; background:rgba(28,36,34,.82); }
+  .bar { display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--card); border-bottom:1px solid var(--line); }
+  .bar b { font-weight:650; } .bar span { flex:1; color:var(--mute); font-size:13px; }
+  .stage { flex:1; min-height:0; padding:12px; }
+  .pair { display:grid; gap:8px; width:100%; height:100%; }
+  .cell { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; overflow:hidden; border-radius:8px; background:#1c2422; }
+  .cell img { display:block; }
+  .cell i { position:absolute; left:0; right:0; bottom:0; padding:4px 8px; color:#f4efe6; font-size:11px; font-style:normal; text-align:center; background:linear-gradient(transparent,rgba(28,36,34,.78)); }
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title"></h1><p id="blurb"></p></div>
+  <div class="meta" id="node"></div>
+</header>
+<div class="filters">
+  <button type="button" data-filter="all" aria-pressed="true">全部</button>
+  <button type="button" data-filter="shot" aria-pressed="false">只看有图</button>
+  <button type="button" data-filter="gap" aria-pressed="false">只看缺图</button>
+</div>
+<div class="grid" id="grid"></div>
+<div class="hover" id="hover" hidden><img id="hover-img" alt=""><div class="cap" id="hover-cap"></div></div>
+<div class="viewer" id="viewer" hidden>
+  <div class="bar"><b id="viewer-title"></b><span id="viewer-hint"></span><button type="button" id="viewer-close">关闭</button></div>
+  <div class="stage"><div class="pair" id="pair"></div></div>
+</div>
+<script>
+const BOARD = {
+  title: "Web 端枪口火光特效（Muzzle Flash VFX）对照板",
+  node: "TRR · R0→R3→S",
+  blurb: "悬停预览大图，点击任意方案可与第一格「当前基准」全屏并排对比。",
+  criteria: ["T1 几何与贴图", "T2 着色器与混合", "T3 复合层级", "T4 Web/Three.js"],
+  marks: { yes: "符合", part: "部分", no: "不符", unk: "未看" },
+  items: [
+    {
+      ref: true,
+      name: "当前基准 · 单一径向渐变 Sprite",
+      note: "目前项目使用的圆形羽化光晕精灵 + 红橙点光源，边缘柔和但缺少尖刺火舌与余烟。",
+      img: "ref_current.svg"
+    },
+    {
+      name: "Cross-Planes 十字交叉面片 + Flipbook",
+      note: "2–3 张 DoubleSide 交叉面片配序列帧与随机 Roll，腰射/开镜均具 3D 体积感。",
+      img: "cross_planes.svg",
+      href: "https://threejs.org/docs/",
+      cond: ["yes", "yes", "yes", "part"]
+    },
+    {
+      name: "GLSL 极坐标星芒 + 噪声 Shader",
+      note: "零外部贴图，用 cos(theta*N) + 2D Value Noise 生成每发不同的锐利锯齿火舌。",
+      img: "glsl_starburst.svg",
+      href: "https://threejs.org/docs/#api/en/materials/ShaderMaterial",
+      cond: ["yes", "yes", "part", "yes"]
+    },
+    {
+      name: "Additive + UnrealBloomPass + Sparks",
+      note: "配合 ACESFilmicToneMapping 与 Bloom 后处理制造真实相机溢光与火星飞溅。",
+      img: "additive_bloom.svg",
+      href: "https://threejs.org/examples/?q=bloom",
+      cond: ["yes", "yes", "yes", "yes"]
+    },
+    {
+      name: "多层复合 VFX（three.quarks 架构）",
+      note: "主焰（50ms）+ 瞬态光源 + 高速火星（150ms）+ 半透明枪口余烟（300ms）时序组合。",
+      img: "quarks_multilayer.svg",
+      href: "https://github.com/Alchemist0823/three.quarks",
+      cond: ["part", "part", "yes", "yes"]
+    },
+    {
+      name: "Lee-unhn/ember-graveyard (WebGL)",
+      note: "近期更新的 WebGL 3D 特效拆解原型（flipbook + particles + meshes）。",
+      img: "",
+      href: "https://github.com/Lee-unhn/ember-graveyard",
+      cond: ["yes", "part", "yes", "yes"]
+    }
+  ]
+};
+
+const SHOW = 280, HIDE = 120;
+const grid = document.getElementById("grid");
+const hover = document.getElementById("hover");
+const hoverImg = document.getElementById("hover-img");
+const hoverCap = document.getElementById("hover-cap");
+const viewer = document.getElementById("viewer");
+const pair = document.getElementById("pair");
+let mode = "all", open = false, viewing = false, showT = 0, hideT = 0;
+const sizes = new Map();
+
+document.getElementById("title").textContent = BOARD.title;
+document.getElementById("blurb").textContent = BOARD.blurb;
+document.getElementById("node").textContent = BOARD.node;
+document.title = BOARD.title;
+
+function applyFilter() {
+  for (const card of grid.children) {
+    const has = card.dataset.shot === "1";
+    const isRef = card.classList.contains("ref");
+    card.hidden = mode === "shot" ? !has : mode === "gap" ? has || isRef : false;
+  }
+}
+
+function place(item, frame, first) {
+  const rect = frame.getBoundingClientRect();
+  const src = frame.querySelector("img").getAttribute("src");
+  const known = sizes.get(src) || { w: rect.width * 3, h: rect.height * 3 };
+  const maxW = Math.min(720, innerWidth * 0.7), maxH = Math.min(720, innerHeight * 0.7);
+  const scale = Math.min(1, maxW / known.w, maxH / known.h);
+  const w = Math.round(known.w * scale), h = Math.round(known.h * scale);
+  const pad = 12, gap = 12;
+  const spots = [
+    [rect.right + gap, rect.top + rect.height / 2 - h / 2],
+    [rect.left - gap - w, rect.top + rect.height / 2 - h / 2],
+    [rect.left + rect.width / 2 - w / 2, rect.bottom + gap],
+    [rect.left + rect.width / 2 - w / 2, rect.top - gap - h]
+  ];
+  let left = spots[0][0], top = spots[0][1];
+  for (const [x, y] of spots) {
+    const L = Math.max(pad, Math.min(x, innerWidth - w - pad));
+    const T = Math.max(pad, Math.min(y, innerHeight - h - pad));
+    const clear = L + w <= rect.left || L >= rect.right || T + h <= rect.top || T >= rect.bottom;
+    if (clear) { left = L; top = T; break; }
+  }
+  hover.hidden = false;
+  hover.style.left = left + "px";
+  hover.style.top = top + "px";
+  hover.style.width = w + "px";
+  hover.style.height = h + "px";
+  hover.style.transformOrigin = ((rect.left + rect.width / 2 - left) / w * 100) + "% " + ((rect.top + rect.height / 2 - top) / h * 100) + "%";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (first && !reduced) {
+    hover.style.transform = "scale(" + Math.max(0.08, Math.min(rect.width / w, rect.height / h)) + ")";
+    requestAnimationFrame(() => requestAnimationFrame(() => { hover.style.transform = "scale(1)"; }));
+  } else hover.style.transform = "scale(1)";
+  if (hoverImg.dataset.src !== src) { hoverImg.dataset.src = src; hoverImg.src = src; }
+  const size = sizes.get(src);
+  hoverCap.textContent = item.name + (size ? " · " + size.w + "×" + size.h : "");
+}
+
+function dismiss() { clearTimeout(showT); clearTimeout(hideT); open = false; hover.hidden = true; }
+function enter(item, frame) {
+  if (viewing || !frame.querySelector("img")) { dismiss(); return; }
+  clearTimeout(hideT); clearTimeout(showT);
+  if (open) { place(item, frame, false); return; }
+  showT = setTimeout(() => { open = true; place(item, frame, true); }, SHOW);
+}
+function leave() { clearTimeout(showT); hideT = setTimeout(dismiss, HIDE); }
+
+function fit(img, cell) {
+  const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+  const maxW = Math.max(1, cell.clientWidth - 8), maxH = Math.max(1, cell.clientHeight - 8);
+  const s = nw ? Math.min(1, maxW / nw, maxH / nh) : 1;
+  img.style.width = Math.round((nw || maxW) * s) + "px";
+  img.style.height = Math.round((nh || maxH) * s) + "px";
+}
+function openViewer(item, frame) {
+  const src = frame.querySelector("img")?.src;
+  if (!src) return;
+  dismiss(); viewing = true; viewer.hidden = false;
+  document.getElementById("viewer-title").textContent = item.name;
+  document.getElementById("viewer-hint").textContent = item.ref ? "单张查看" : "与参考并排";
+  const ref = BOARD.items.find((it) => it.ref);
+  const shots = item.ref || !ref?.img ? [{ name: item.name, img: src }] : [{ name: ref.name, img: ref.img }, { name: item.name, img: src }];
+  pair.style.gridTemplateColumns = shots.length === 2 ? "1fr 1fr" : "1fr";
+  pair.replaceChildren();
+  for (const shot of shots) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    const img = document.createElement("img");
+    img.src = shot.img; img.alt = shot.name;
+    img.addEventListener("load", () => fit(img, cell));
+    const cap = document.createElement("i");
+    cap.textContent = shot.name;
+    cell.append(img, cap);
+    pair.appendChild(cell);
+  }
+}
+function closeViewer() { viewing = false; viewer.hidden = true; }
+
+for (const item of BOARD.items) {
+  const card = document.createElement("article");
+  card.className = item.ref ? "card ref" : "card";
+  card.dataset.shot = item.img ? "1" : "0";
+  const frame = document.createElement("div");
+  frame.className = "frame" + (item.img ? " has-img" : "");
+  if (item.img) {
+    const img = document.createElement("img");
+    img.src = item.img; img.alt = item.name;
+    frame.appendChild(img);
+  } else frame.textContent = "无图";
+  frame.addEventListener("pointerenter", () => enter(item, frame));
+  frame.addEventListener("pointerleave", leave);
+  frame.addEventListener("click", () => openViewer(item, frame));
+  card.appendChild(frame);
+  if (item.ref) {
+    const k = document.createElement("div");
+    k.className = "kicker"; k.textContent = "参考";
+    card.appendChild(k);
+  }
+  const h = document.createElement("h2"); h.textContent = item.name; card.appendChild(h);
+  const note = document.createElement("p"); note.className = "note"; note.textContent = item.note || ""; card.appendChild(note);
+  if (item.cond) {
+    const row = document.createElement("div"); row.className = "conds";
+    item.cond.forEach((state, i) => {
+      const chip = document.createElement("span");
+      chip.className = "chip " + state;
+      chip.textContent = (BOARD.criteria[i] || "") + " · " + (BOARD.marks[state] || state);
+      row.appendChild(chip);
+    });
+    card.appendChild(row);
+  }
+  if (item.href) {
+    const p = document.createElement("p");
+    const a = document.createElement("a");
+    a.href = item.href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "打开来源";
+    p.appendChild(a); card.appendChild(p);
+  }
+  grid.appendChild(card);
+}
+
+hoverImg.addEventListener("load", () => {
+  const src = hoverImg.dataset.src;
+  if (!src) return;
+  sizes.set(src, { w: hoverImg.naturalWidth, h: hoverImg.naturalHeight });
+  const item = BOARD.items.find((it) => it.img && hoverImg.src.endsWith(it.img));
+  hoverCap.textContent = (item ? item.name : hoverCap.textContent.split(" · ")[0]) + " · " + hoverImg.naturalWidth + "×" + hoverImg.naturalHeight;
+});
+document.getElementById("viewer-close").addEventListener("click", closeViewer);
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeViewer(); });
+document.querySelector(".filters").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  for (const el of document.querySelectorAll(".filters button")) el.setAttribute("aria-pressed", "false");
+  button.setAttribute("aria-pressed", "true");
+  mode = button.dataset.filter;
+  applyFilter();
+});
+</script>
+</body>
+</html>
