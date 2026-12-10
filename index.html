@@ -35,6 +35,12 @@
       <!-- Kill Feed -->
       <div id="kill-feed"></div>
 
+      <!-- CF-Style Top Kill Banner -->
+      <div id="kill-banner" class="hidden">
+        <div id="kb-icon" class="kb-icon">💀</div>
+        <div id="kb-title" class="kb-title">HEADSHOT</div>
+      </div>
+
       <!-- Sniper Scope Overlay -->
       <div id="sniper-scope" class="hidden">
         <div class="scope-ring">
@@ -152,24 +158,24 @@
       </div>
       <div class="tuning-body">
         <label>
-          <span>步枪后坐力上跳 <strong id="val-riflePitch">0.010</strong></span>
-          <input id="cfg-riflePitch" type="range" min="0" max="0.06" step="0.002" value="0.01" />
+          <span>步枪后坐力上跳 <strong id="val-riflePitch">0.020</strong></span>
+          <input id="cfg-riflePitch" type="range" min="0" max="0.06" step="0.002" value="0.02" />
         </label>
         <label>
-          <span>狙击枪后坐力上跳 <strong id="val-sniperPitch">0.095</strong></span>
-          <input id="cfg-sniperPitch" type="range" min="0" max="0.25" step="0.005" value="0.095" />
+          <span>狙击枪后坐力上跳 <strong id="val-sniperPitch">0.120</strong></span>
+          <input id="cfg-sniperPitch" type="range" min="0" max="0.25" step="0.005" value="0.12" />
         </label>
         <label>
-          <span>镜头侧倾抖动 (Roll) <strong id="val-camRoll">0.45</strong></span>
-          <input id="cfg-camRoll" type="range" min="0" max="2.0" step="0.05" value="0.45" />
+          <span>镜头侧倾抖动 (Roll) <strong id="val-camRoll">0.65</strong></span>
+          <input id="cfg-camRoll" type="range" min="0" max="2.0" step="0.05" value="0.65" />
         </label>
         <label>
-          <span>后坐力回正速度 <strong id="val-recover">10.0</strong></span>
-          <input id="cfg-recover" type="range" min="2" max="25" step="0.5" value="10" />
+          <span>后坐力回正速度 <strong id="val-recover">12.0</strong></span>
+          <input id="cfg-recover" type="range" min="2" max="25" step="0.5" value="12" />
         </label>
         <label>
-          <span>枪身后座位移倍率 <strong id="val-weaponKick">1.0</strong></span>
-          <input id="cfg-weaponKick" type="range" min="0" max="2.5" step="0.1" value="1.0" />
+          <span>枪身后座位移倍率 <strong id="val-weaponKick">1.2</strong></span>
+          <input id="cfg-weaponKick" type="range" min="0" max="2.5" step="0.1" value="1.2" />
         </label>
         <label>
           <span>弹壳抛出速度 <strong id="val-casingSpeed">1.0</strong></span>
@@ -179,8 +185,41 @@
           <span>鼠标灵敏度 <strong id="val-sens">1.0</strong></span>
           <input id="cfg-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
         </label>
+        <label>
+          <span>枪声音效音量 <strong id="val-sfxVol">1.0</strong></span>
+          <input id="cfg-sfxVol" type="range" min="0" max="2.0" step="0.1" value="1.0" />
+        </label>
+        <label>
+          <span>击杀语音音量 <strong id="val-voiceVol">2.4</strong></span>
+          <input id="cfg-voiceVol" type="range" min="0" max="4.0" step="0.1" value="2.4" />
+        </label>
+        <label>
+          <span>狙击子弹初速 (m/s) <strong id="val-sniperSpeed">280</strong></span>
+          <input id="cfg-sniperSpeed" type="range" min="30" max="300" step="5" value="280" />
+        </label>
+        <label>
+          <span>狙击子弹下坠重力 <strong id="val-sniperDrop">0.5</strong></span>
+          <input id="cfg-sniperDrop" type="range" min="0" max="20" step="0.5" value="0.5" />
+        </label>
+        <label>
+          <span>弹痕消失时间 (秒) <strong id="val-holeLife">2.6</strong></span>
+          <input id="cfg-holeLife" type="range" min="0.2" max="10" step="0.1" value="2.6" />
+        </label>
+        <label>
+          <span>弹痕大小倍率 <strong id="val-holeSize">1.4</strong></span>
+          <input id="cfg-holeSize" type="range" min="0.5" max="2.5" step="0.1" value="1.4" />
+        </label>
+        <label>
+          <span>靶子移动速度倍率 <strong id="val-enemySpeed">1.0</strong></span>
+          <input id="cfg-enemySpeed" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+        </label>
+        <label>
+          <span>爆炸粒子规模倍率 <strong id="val-explosionScale">1.0</strong></span>
+          <input id="cfg-explosionScale" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+        </label>
       </div>
       <div class="tuning-footer">
+        <button id="tuning-export" class="tuning-btn">导出 JSON</button>
         <button id="tuning-reset" class="tuning-btn secondary">恢复默认</button>
       </div>
     </div>

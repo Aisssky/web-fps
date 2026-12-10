@@ -29,8 +29,12 @@ const hitmarker = document.getElementById('hitmarker');
 const crosshair = document.getElementById('crosshair');
 const damageVignette = document.getElementById('damage-vignette');
 const killFeed = document.getElementById('kill-feed');
+const killBanner = document.getElementById('kill-banner');
+const kbIcon = document.getElementById('kb-icon');
+const kbTitle = document.getElementById('kb-title');
 const tuningPanel = document.getElementById('tuning-panel');
 const tuningCloseBtn = document.getElementById('tuning-close');
+const tuningExportBtn = document.getElementById('tuning-export');
 const tuningResetBtn = document.getElementById('tuning-reset');
 const mobileControls = document.getElementById('mobile-controls');
 const mSlot0 = document.getElementById('m-slot-0');
@@ -63,13 +67,21 @@ if (isMobile) {
 
 // Live Tunable Config
 const defaultConfig = {
-  riflePitch: 0.01,
-  sniperPitch: 0.095,
-  camRoll: 0.45,
-  recover: 10.0,
-  weaponKick: 1.0,
+  riflePitch: 0.02,
+  sniperPitch: 0.12,
+  camRoll: 0.65,
+  recover: 12.0,
+  weaponKick: 1.2,
   casingSpeed: 1.0,
   sens: 1.0,
+  sfxVol: 1.0,
+  voiceVol: 2.4,
+  sniperSpeed: 280,
+  sniperDrop: 0.5,
+  holeLife: 2.6,
+  holeSize: 1.4,
+  enemySpeed: 1.0,
+  explosionScale: 1.0,
 };
 const config = { ...defaultConfig };
 
@@ -81,6 +93,8 @@ function bindSlider(key, decimals = 2) {
     valEl.textContent = config[key].toFixed(decimals);
     if (key === 'riflePitch') weapons[0].recoilPitch = config.riflePitch;
     if (key === 'sniperPitch') weapons[1].recoilPitch = config.sniperPitch;
+    if (key === 'sfxVol') sfx.sfxVolume = config.sfxVol;
+    if (key === 'voiceVol') sfx.voiceVolume = config.voiceVol;
   };
   input.addEventListener('input', sync);
   return () => {
@@ -128,7 +142,7 @@ const weapons = [
     spreadHip: 0.018,
     spreadAds: 0.004,
     recoilKick: 0.045,
-    recoilPitch: 0.01,
+    recoilPitch: 0.02,
     recoilYaw: 0.014,
     useScope: false,
     mesh: null,
@@ -151,7 +165,7 @@ const weapons = [
     spreadHip: 0.035,
     spreadAds: 0.0005,
     recoilKick: 0.24,
-    recoilPitch: 0.095,
+    recoilPitch: 0.12,
     recoilYaw: 0.035,
     useScope: true,
     mesh: null,
@@ -164,6 +178,8 @@ const state = {
   hp: 100,
   score: 0,
   kills: 0,
+  streak: 0,
+  lastKillTime: 0,
   wave: 1,
   currentWeaponIdx: 0,
   switchTimer: 0,
@@ -200,12 +216,17 @@ const enemies = [];
 const tracers = [];
 const particles = [];
 const enemyBullets = [];
+const playerBullets = [];
+const bulletHoles = [];
 
 let colliders = [];
+let arenaMeshes = [];
 let arenaHalf = 16.5;
 let targetLanes = [];
 let weaponGroup = null;
 let muzzleLight = null;
+let muzzleFlash = null;
+let muzzleFlashTimer = 0;
 let enemyTemplate = null;
 
 // Init Assets & World
@@ -213,8 +234,44 @@ const assets = await loadGameAssets();
 enemyTemplate = assets.enemy;
 const arenaData = buildArena(scene, assets.crate);
 colliders = arenaData.colliders;
+arenaMeshes = arenaData.arenaMeshes;
 arenaHalf = arenaData.arenaHalf;
 targetLanes = arenaData.targetLanes;
+
+// Bullet hole decal texture
+const holeCanvas = document.createElement('canvas');
+holeCanvas.width = 64;
+holeCanvas.height = 64;
+const hctx = holeCanvas.getContext('2d');
+const hGrad = hctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+hGrad.addColorStop(0, 'rgba(5, 5, 8, 1)');
+hGrad.addColorStop(0.35, 'rgba(18, 18, 22, 0.95)');
+hGrad.addColorStop(0.6, 'rgba(75, 65, 55, 0.55)');
+hGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+hctx.fillStyle = hGrad;
+hctx.fillRect(0, 0, 64, 64);
+const bulletHoleTex = new THREE.CanvasTexture(holeCanvas);
+
+function spawnBulletHole(hit, isSniper = false) {
+  if (!hit.face) return;
+  const size = (isSniper ? 0.24 : 0.14) * config.holeSize;
+  const mat = new THREE.MeshBasicMaterial({
+    map: bulletHoleTex,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+  const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+  decal.position.copy(hit.point).addScaledVector(normal, 0.015);
+  decal.lookAt(decal.position.clone().add(normal));
+  decal.rotation.z = Math.random() * Math.PI * 2;
+  scene.add(decal);
+  bulletHoles.push({ mesh: decal, life: config.holeLife, maxLife: config.holeLife });
+  spawnParticles(hit.point, 0xfbbf24, isSniper ? 8 : 4, { spread: 5, up: 3, size: 0.04, life: 0.2 });
+}
 
 // Setup Weapon Viewmodels
 weaponGroup = new THREE.Group();
@@ -241,9 +298,35 @@ function switchWeapon(idx) {
   reloadBanner.classList.add('hidden');
 }
 
-muzzleLight = new THREE.PointLight(0xffb703, 0, 6);
-muzzleLight.position.set(0.22, -0.14, -0.95);
-camera.add(muzzleLight);
+muzzleLight = new THREE.PointLight(0xff3b1f, 0, 8);
+muzzleLight.position.set(0, 0.02, -0.72);
+weaponGroup.add(muzzleLight);
+
+// Soft Additive Red-Orange Glow Sprite for Muzzle Flash
+const flashCanvas = document.createElement('canvas');
+flashCanvas.width = 128;
+flashCanvas.height = 128;
+const fctx = flashCanvas.getContext('2d');
+const grad = fctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+grad.addColorStop(0, 'rgba(255, 240, 200, 1)');
+grad.addColorStop(0.22, 'rgba(255, 110, 35, 0.9)');
+grad.addColorStop(0.55, 'rgba(235, 28, 20, 0.45)');
+grad.addColorStop(1, 'rgba(220, 10, 10, 0)');
+fctx.fillStyle = grad;
+fctx.fillRect(0, 0, 128, 128);
+
+const flashTex = new THREE.CanvasTexture(flashCanvas);
+const flashMat = new THREE.SpriteMaterial({
+  map: flashTex,
+  blending: THREE.AdditiveBlending,
+  transparent: true,
+  depthWrite: false,
+});
+muzzleFlash = new THREE.Sprite(flashMat);
+muzzleFlash.position.set(0, 0.02, -0.68);
+muzzleFlash.scale.set(0.32, 0.32, 1);
+muzzleFlash.visible = false;
+weaponGroup.add(muzzleFlash);
 
 // Spawn Helpers
 function getRandomSpawnPos() {
@@ -343,17 +426,25 @@ function ejectBrassCasing(isSniper = false) {
     : new THREE.CylinderGeometry(0.006, 0.006, 0.032, 6);
   const mat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.25 });
   const casing = new THREE.Mesh(geo, mat);
-  const start = new THREE.Vector3(0.26, -0.15, -0.42).applyMatrix4(camera.matrixWorld);
+
+  // Spawn directly from the weapon's right ejection port (visible in both hipfire & ADS)
+  weaponGroup.updateMatrixWorld(true);
+  const portLocal = isSniper
+    ? new THREE.Vector3(0.045, 0.03, -0.08)
+    : new THREE.Vector3(0.04, 0.02, -0.12);
+  const start = portLocal.applyMatrix4(weaponGroup.matrixWorld);
   casing.position.copy(start);
   casing.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
   scene.add(casing);
 
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const spd = config.casingSpeed;
   const vel = right
-    .multiplyScalar((2.4 + Math.random() * 1.1) * spd)
-    .addScaledVector(up, (1.8 + Math.random() * 0.9) * spd);
+    .multiplyScalar((1.6 + Math.random() * 0.8) * spd)
+    .addScaledVector(up, (1.6 + Math.random() * 0.7) * spd)
+    .addScaledVector(forward, (0.8 + Math.random() * 0.5) * spd);
   particles.push({
     mesh: casing,
     vel,
@@ -385,7 +476,13 @@ function shoot() {
     -0.06,
     Math.min(0.06, state.recoilYaw + (Math.random() - 0.5) * w.recoilYaw * kickScale)
   );
-  muzzleLight.intensity = w.id === 'sniper' ? 7 : 4;
+  muzzleLight.intensity = w.id === 'sniper' ? 9 : 5;
+  muzzleFlash.position.z = w.id === 'sniper' ? -0.92 : -0.68;
+  const flashScale = w.id === 'sniper' ? 0.55 : 0.28 + Math.random() * 0.12;
+  muzzleFlash.scale.set(flashScale, flashScale, 1);
+  muzzleFlash.material.rotation = Math.random() * Math.PI * 2;
+  muzzleFlash.visible = true;
+  muzzleFlashTimer = 0.05;
   state.shake = Math.min(1, state.shake + (w.id === 'sniper' ? 0.9 : 0.14));
   if (w.id === 'sniper') {
     sfx.playSniperShot();
@@ -402,35 +499,52 @@ function shoot() {
   );
   raycaster.setFromCamera(ndc, camera);
 
-  // Check enemies & arena
-  const enemyMeshes = enemies.map((e) => e.mesh);
-  const hits = raycaster.intersectObjects(enemyMeshes, true);
+  if (w.id === 'sniper') {
+    // PUBG-style ballistic projectile with travel time & subtle bullet drop
+    const dir = raycaster.ray.direction.clone().normalize();
+    const origin = raycaster.ray.origin.clone().addScaledVector(dir, 0.8);
+    const bulletMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 0.85, 6),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    bulletMesh.position.copy(origin);
+    scene.add(bulletMesh);
 
-  const startPos = new THREE.Vector3(0.18, -0.14, -0.85).applyMatrix4(camera.matrixWorld);
-  let endPos = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 80);
+    playerBullets.push({
+      mesh: bulletMesh,
+      pos: origin.clone(),
+      vel: dir.multiplyScalar(config.sniperSpeed),
+      damage: w.damage,
+      headshotDamage: w.headshotDamage,
+      life: 2.0,
+    });
+  } else {
+    // Instant hitscan for assault rifle (enemies + arena walls)
+    const enemyMeshes = enemies.map((e) => e.mesh);
+    const enemyHits = raycaster.intersectObjects(enemyMeshes, true);
+    const wallHits = raycaster.intersectObjects(arenaMeshes, true);
 
-  if (hits.length > 0) {
-    const hit = hits[0];
-    endPos = hit.point;
-    const enemy = hit.object.userData.enemy;
-    const isHeadshot = hit.object.userData.hitbox === 'head';
+    const startPos = new THREE.Vector3(0.18, -0.14, -0.85).applyMatrix4(camera.matrixWorld);
+    let endPos = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 80);
 
-    if (enemy) {
-      const dmg = isHeadshot ? w.headshotDamage : w.damage;
-      enemy.hp -= dmg;
-      enemy.hitFlash = 0.1;
-      state.hitmarkerTimer = 0.12;
-      hitmarker.classList.add('active');
-      hitmarker.classList.toggle('headshot', isHeadshot);
-      spawnParticles(hit.point, isHeadshot ? 0xf59e0b : 0xef4444, isHeadshot ? 14 : 6);
+    const firstEnemy = enemyHits[0];
+    const firstWall = wallHits[0];
 
-      if (enemy.hp <= 0) {
-        killEnemy(enemy, isHeadshot);
+    if (firstEnemy && (!firstWall || firstEnemy.distance <= firstWall.distance)) {
+      endPos = firstEnemy.point;
+      const enemy = firstEnemy.object.userData.enemy;
+      const isHeadshot = firstEnemy.object.userData.hitbox === 'head';
+      if (enemy) {
+        applyEnemyHit(enemy, isHeadshot, firstEnemy.point, w.damage, w.headshotDamage);
       }
+    } else if (firstWall) {
+      endPos = firstWall.point;
+      spawnBulletHole(firstWall, false);
     }
-  }
 
-  spawnTracer(startPos, endPos);
+    spawnTracer(startPos, endPos);
+  }
 
   // Bolt-action sniper: force unscope -> cycle bolt (or auto-reload if empty)
   if (w.boltAction) {
@@ -448,18 +562,115 @@ function shoot() {
   updateHUD();
 }
 
+function applyEnemyHit(enemy, isHeadshot, hitPoint, bodyDmg, headDmg) {
+  const dmg = isHeadshot ? headDmg : bodyDmg;
+  enemy.hp -= dmg;
+  enemy.hitFlash = 0.1;
+  state.hitmarkerTimer = 0.12;
+  hitmarker.classList.add('active');
+  hitmarker.classList.toggle('headshot', isHeadshot);
+  spawnParticles(hitPoint, isHeadshot ? 0xf59e0b : 0xef4444, isHeadshot ? 14 : 6);
+
+  if (enemy.hp <= 0) {
+    killEnemy(enemy, isHeadshot);
+  }
+}
+
+let killBannerTimeout = null;
+function showKillBanner({ icon, title, color, voice, highTier = false }) {
+  kbIcon.textContent = icon;
+  kbTitle.textContent = title;
+  killBanner.style.setProperty('--kb-color', color);
+
+  killBanner.classList.remove('hidden', 'animate');
+  void killBanner.offsetWidth; // Restart animation cleanly
+  killBanner.classList.add('animate');
+
+  if (voice) sfx.announceKill(voice, highTier);
+
+  clearTimeout(killBannerTimeout);
+  killBannerTimeout = setTimeout(() => {
+    killBanner.classList.add('hidden');
+    killBanner.classList.remove('animate');
+  }, 1680);
+}
+
 function killEnemy(enemy, isHeadshot) {
   const idx = enemies.indexOf(enemy);
   if (idx === -1) return;
   enemies.splice(idx, 1);
   const center = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0));
-  spawnParticles(center, 0xef4444, 36, { spread: 16, up: 9, size: 0.13, life: 0.85 });
-  spawnParticles(center, 0xf97316, 26, { spread: 18, up: 10, size: 0.10, life: 0.75 });
-  spawnParticles(center, 0xfde047, 16, { spread: 20, up: 11, size: 0.08, life: 0.6 });
-  spawnParticles(center, 0x334155, 16, { spread: 14, up: 8, size: 0.15, life: 0.95 });
+  const es = config.explosionScale;
+  spawnParticles(center, 0xef4444, Math.round(36 * es), { spread: 16 * es, up: 9 * es, size: 0.13, life: 0.85 });
+  spawnParticles(center, 0xf97316, Math.round(26 * es), { spread: 18 * es, up: 10 * es, size: 0.10, life: 0.75 });
+  spawnParticles(center, 0xfde047, Math.round(16 * es), { spread: 20 * es, up: 11 * es, size: 0.08, life: 0.6 });
+  spawnParticles(center, 0x334155, Math.round(16 * es), { spread: 14 * es, up: 8 * es, size: 0.15, life: 0.95 });
   scene.remove(enemy.mesh);
 
   state.kills++;
+  const now = performance.now();
+  if (now - state.lastKillTime <= 5000) {
+    state.streak++;
+  } else {
+    state.streak = 1;
+  }
+  state.lastKillTime = now;
+
+  // Trigger CF-style kill banner & voice announcer
+  if (state.streak >= 6) {
+    showKillBanner({
+      icon: '👑',
+      title: 'GODLIKE',
+      sub: `${state.streak} 连杀 · 超神${isHeadshot ? '爆头' : ''}`,
+      color: '#fbbf24',
+      voice: 'voice_godlike',
+      highTier: true,
+    });
+  } else if (state.streak === 5) {
+    showKillBanner({
+      icon: '🔥',
+      title: 'UNSTOPPABLE',
+      sub: `五连杀${isHeadshot ? ' · 爆头' : ''}`,
+      color: '#ef4444',
+      voice: 'voice_unstoppable',
+      highTier: true,
+    });
+  } else if (state.streak === 4) {
+    showKillBanner({
+      icon: '⚡',
+      title: 'ULTRA KILL',
+      sub: `四连杀${isHeadshot ? ' · 爆头' : ''}`,
+      color: '#f97316',
+      voice: 'voice_ultra',
+      highTier: true,
+    });
+  } else if (state.streak === 3) {
+    showKillBanner({
+      icon: '💥',
+      title: 'MULTI KILL',
+      sub: `三连杀${isHeadshot ? ' · 爆头' : ''}`,
+      color: '#a855f7',
+      voice: 'voice_multi',
+      highTier: true,
+    });
+  } else if (state.streak === 2) {
+    showKillBanner({
+      icon: '🎯',
+      title: 'DOUBLE KILL',
+      sub: `双杀${isHeadshot ? ' · 爆头' : ''}`,
+      color: '#38bdf8',
+      voice: 'voice_double',
+    });
+  } else if (isHeadshot) {
+    showKillBanner({
+      icon: '💀',
+      title: 'HEADSHOT',
+      sub: '爆头击杀',
+      color: '#f59e0b',
+      voice: 'voice_headshot',
+    });
+  }
+
   const pts = isHeadshot ? 150 : 100;
   state.score += pts;
   addKillFeed(isHeadshot ? `HEADSHOT +${pts}` : `TARGET ELIMINATED +${pts}`, isHeadshot);
@@ -584,6 +795,14 @@ const resetters = [
   bindSlider('weaponKick', 1),
   bindSlider('casingSpeed', 1),
   bindSlider('sens', 1),
+  bindSlider('sfxVol', 1),
+  bindSlider('voiceVol', 1),
+  bindSlider('sniperSpeed', 0),
+  bindSlider('sniperDrop', 1),
+  bindSlider('holeLife', 1),
+  bindSlider('holeSize', 1),
+  bindSlider('enemySpeed', 1),
+  bindSlider('explosionScale', 1),
 ];
 
 function toggleTuningPanel() {
@@ -604,6 +823,16 @@ tuningCloseBtn.addEventListener('click', () => {
     if (!isMobile) canvas.requestPointerLock();
     else state.isPlaying = true;
   }
+});
+
+tuningExportBtn.addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fps-config.json';
+  a.click();
+  URL.revokeObjectURL(url);
 });
 
 tuningResetBtn.addEventListener('click', () => {
@@ -1006,7 +1235,11 @@ function animate() {
     camera.updateProjectionMatrix();
 
     state.recoil = Math.max(0, state.recoil - dt * 0.45);
-    muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 45);
+    muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 55);
+    if (muzzleFlashTimer > 0) {
+      muzzleFlashTimer -= dt;
+      if (muzzleFlashTimer <= 0) muzzleFlash.visible = false;
+    }
 
     const moving = moveDir.lengthSq() > 0 && state.onGround;
     if (moving) state.bobTime += dt * (keys['ShiftLeft'] ? 12 : 8);
@@ -1059,7 +1292,7 @@ function animate() {
 
     // Update Moving Targets (strafe left & right along range rails, no shooting)
     for (const enemy of enemies) {
-      enemy.mesh.position.x += enemy.dir * enemy.speed * dt;
+      enemy.mesh.position.x += enemy.dir * enemy.speed * config.enemySpeed * dt;
       if (enemy.mesh.position.x >= enemy.maxX) {
         enemy.mesh.position.x = enemy.maxX;
         enemy.dir = -1;
@@ -1067,6 +1300,67 @@ function animate() {
         enemy.mesh.position.x = enemy.minX;
         enemy.dir = 1;
       }
+    }
+  }
+
+  // Update Sniper Ballistic Projectiles (PUBG-style travel time & drop)
+  const segRay = new THREE.Raycaster();
+  const enemyMeshesForBullets = enemies.map((e) => e.mesh);
+  for (let i = playerBullets.length - 1; i >= 0; i--) {
+    const b = playerBullets[i];
+    const prevPos = b.pos.clone();
+    b.vel.y -= config.sniperDrop * dt; // Configurable gravity bullet drop
+    b.pos.addScaledVector(b.vel, dt);
+    b.life -= dt;
+
+    const seg = new THREE.Vector3().subVectors(b.pos, prevPos);
+    const segLen = seg.length();
+    let hitSomething = false;
+
+    if (segLen > 0) {
+      segRay.set(prevPos, seg.clone().normalize());
+      segRay.far = segLen;
+      const enemyHits = enemyMeshesForBullets.length > 0 ? segRay.intersectObjects(enemyMeshesForBullets, true) : [];
+      const wallHits = segRay.intersectObjects(arenaMeshes, true);
+      const firstEnemy = enemyHits[0];
+      const firstWall = wallHits[0];
+
+      if (firstEnemy && (!firstWall || firstEnemy.distance <= firstWall.distance)) {
+        const enemy = firstEnemy.object.userData.enemy;
+        const isHeadshot = firstEnemy.object.userData.hitbox === 'head';
+        if (enemy) {
+          applyEnemyHit(enemy, isHeadshot, firstEnemy.point, b.damage, b.headshotDamage);
+        }
+        hitSomething = true;
+      } else if (firstWall) {
+        spawnBulletHole(firstWall, true);
+        hitSomething = true;
+      }
+    }
+
+    if (hitSomething || b.life <= 0 || b.pos.y < 0 || b.pos.z < -30) {
+      scene.remove(b.mesh);
+      playerBullets.splice(i, 1);
+    } else {
+      b.mesh.position.copy(b.pos);
+      b.mesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        b.vel.clone().normalize()
+      );
+    }
+  }
+
+  // Update Bullet Holes (fade out over 0.5s)
+  for (let i = bulletHoles.length - 1; i >= 0; i--) {
+    const h = bulletHoles[i];
+    h.life -= dt;
+    if (h.life <= 0) {
+      scene.remove(h.mesh);
+      h.mesh.geometry.dispose();
+      h.mesh.material.dispose();
+      bulletHoles.splice(i, 1);
+    } else {
+      h.mesh.material.opacity = h.life / h.maxLife;
     }
   }
 

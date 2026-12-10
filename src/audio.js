@@ -10,7 +10,16 @@ class SoundFX {
       sniper_reload: './audio/sniper_reload.mp3',
       sniper_bolt: './audio/sniper_bolt.mp3',
       switch: './audio/switch.ogg',
+      voice_headshot: './audio/voice_headshot.m4a',
+      voice_double: './audio/voice_double.m4a',
+      voice_multi: './audio/voice_multi.m4a',
+      voice_ultra: './audio/voice_ultra.m4a',
+      voice_unstoppable: './audio/voice_unstoppable.m4a',
+      voice_godlike: './audio/voice_godlike.m4a',
     };
+    this.currentVoiceSrc = null;
+    this.sfxVolume = 1.0;
+    this.voiceVolume = 2.4;
   }
 
   ensureContext() {
@@ -50,34 +59,73 @@ class SoundFX {
     src.buffer = buf;
     src.playbackRate.value = rate;
     const gain = this.ctx.createGain();
-    gain.gain.value = volume;
+    gain.gain.value = volume * this.sfxVolume;
     src.connect(gain);
     gain.connect(this.ctx.destination);
     src.start(this.ctx.currentTime + delay);
   }
 
   playShot() {
-    this.playBuffer('rifle_shot', { volume: 0.55, rate: 0.96 + Math.random() * 0.08 });
+    this.playBuffer('rifle_shot', { volume: 0.72, rate: 0.96 + Math.random() * 0.08 });
   }
 
   playSniperShot() {
-    this.playBuffer('sniper_shot', { volume: 0.85, rate: 0.92 + Math.random() * 0.05 });
+    this.playBuffer('sniper_shot', { volume: 1.05, rate: 0.92 + Math.random() * 0.05 });
   }
 
   playReload(weaponId = 'rifle') {
     if (weaponId === 'sniper') {
-      this.playBuffer('sniper_reload', { volume: 0.75 });
+      this.playBuffer('sniper_reload', { volume: 0.95 });
     } else {
-      this.playBuffer('rifle_reload', { volume: 0.7 });
+      this.playBuffer('rifle_reload', { volume: 0.9 });
     }
   }
 
   playBoltCycle() {
-    this.playBuffer('sniper_bolt', { volume: 0.75, delay: 0.22 });
+    this.playBuffer('sniper_bolt', { volume: 0.95, delay: 0.22 });
   }
 
   playSwitch() {
-    this.playBuffer('switch', { volume: 0.55 });
+    this.playBuffer('switch', { volume: 0.75 });
+  }
+
+  announceKill(voiceKey, isHighTier = false) {
+    this.ensureContext();
+
+    // Dramatic CF-style metallic bass chime
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isHighTier ? 180 : 140, now);
+    osc.frequency.exponentialRampToValueAtTime(55, now + 0.22);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+
+    // Play pre-generated announcer voice clip via Web Audio API
+    const buf = this.buffers[voiceKey];
+    if (!buf) return;
+    if (this.currentVoiceSrc) {
+      try {
+        this.currentVoiceSrc.stop();
+      } catch {
+        // Ignore already stopped
+      }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.88; // Deep CF announcer timbre
+    const vGain = ctx.createGain();
+    vGain.gain.value = this.voiceVolume;
+    src.connect(vGain);
+    vGain.connect(ctx.destination);
+    src.start(now + 0.04);
+    this.currentVoiceSrc = src;
   }
 }
 

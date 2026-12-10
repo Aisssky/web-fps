@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 export function buildArena(scene, crateTemplate) {
   const colliders = [];
+  const arenaMeshes = [];
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
@@ -63,6 +64,7 @@ export function buildArena(scene, crateTemplate) {
   floor.position.set(0, 0, -4);
   floor.receiveShadow = true;
   scene.add(floor);
+  arenaMeshes.push(floor);
 
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
@@ -91,6 +93,7 @@ export function buildArena(scene, crateTemplate) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     scene.add(mesh);
+    arenaMeshes.push(mesh);
     if (solid) {
       colliders.push(new THREE.Box3().setFromObject(mesh));
     }
@@ -138,6 +141,7 @@ export function buildArena(scene, crateTemplate) {
       const clone = crateTemplate.clone();
       clone.position.set(pos.x, 0, pos.z);
       scene.add(clone);
+      arenaMeshes.push(clone);
       colliders.push(new THREE.Box3().setFromObject(clone));
     } else {
       addBox(2.4, 2.0, 2.4, pos.x, 1.0, pos.z, counterMat, true);
@@ -146,6 +150,7 @@ export function buildArena(scene, crateTemplate) {
 
   return {
     colliders,
+    arenaMeshes,
     arenaHalf: 16.5,
     targetLanes,
   };

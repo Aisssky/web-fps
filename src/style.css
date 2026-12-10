@@ -112,6 +112,81 @@ body {
   }
 }
 
+/* CF-Style Top Kill Banner */
+#kill-banner {
+  position: fixed;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 18px 6px 8px;
+  background: rgba(11, 15, 23, 0.72);
+  border: 1px solid var(--kb-color);
+  border-radius: 999px;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.55), 0 0 18px var(--kb-color);
+  pointer-events: none;
+  z-index: 16;
+  --kb-color: #f59e0b;
+}
+
+#kill-banner.animate {
+  animation: cfSlam 1.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.kb-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--kb-color) 0%, rgba(15, 23, 42, 0.85) 72%);
+  border: 2px solid var(--kb-color);
+  box-shadow: 0 0 16px var(--kb-color), inset 0 0 10px rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  flex-shrink: 0;
+}
+
+.kb-title {
+  font-size: 24px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 3px;
+  color: #ffffff;
+  text-shadow: 0 0 14px var(--kb-color), 0 3px 6px rgba(0, 0, 0, 0.9);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@keyframes cfSlam {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(2.1);
+    filter: brightness(2);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) scale(0.94);
+    filter: brightness(1.2);
+  }
+  24% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.03);
+    filter: brightness(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-14px) scale(0.92);
+  }
+}
+
 /* Sniper Scope */
 #sniper-scope {
   position: fixed;
@@ -512,6 +587,9 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .tuning-body label {
@@ -543,7 +621,8 @@ kbd {
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .tuning-btn {
