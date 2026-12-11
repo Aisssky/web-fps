@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadGameAssets, createFallbackRifle, createFallbackEnemy } from './assets.js';
 import { buildArena } from './arena.js';
 import { sfx } from './audio.js';
+import { RecoilController, sampleConeSpread } from './recoil.js';
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
@@ -46,7 +47,11 @@ const mSlot1 = document.getElementById('m-slot-1');
 const mScopeBtn = document.getElementById('m-btn-scope');
 const rotateOverlay = document.getElementById('rotate-overlay');
 const rotateDismissBtn = document.getElementById('rotate-dismiss');
-const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const hasCoarsePrimary = window.matchMedia?.('(pointer: coarse) and (hover: none)').matches ?? false;
+const mobileUA =
+  navigator.userAgentData?.mobile ??
+  /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent);
+const isMobile = mobileUA || (hasCoarsePrimary && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
 let rotateDismissed = false;
 const touchMove = { x: 0, y: 0 };
 
@@ -73,7 +78,7 @@ if (isMobile) {
 const defaultConfig = {
   riflePitch: 0.02,
   sniperPitch: 0.12,
-  camRoll: 0.65,
+  camRoll: 0.0,
   recover: 12.0,
   weaponKick: 1.2,
   fsm: 1.5,
@@ -82,6 +87,10 @@ const defaultConfig = {
   spreadRecover: 8.0,
   casingSpeed: 1.0,
   sens: 1.0,
+  vertSens: 1.1,
+  viewKickSpring: 0.5,
+  camShake: 0.3,
+  moveInaccuracy: 1.0,
   sfxVol: 1.0,
   voiceVol: 3.8,
   sniperSpeed: 280,
@@ -93,10 +102,11 @@ const defaultConfig = {
   flinchStrength: 1.6,
   taggingSlow: 0.75,
   flashSize: 0.5,
-  sprintFov: 10,
-  fovPunch: 3.5,
+  baseFov: 65,
+  sprintFov: 4,
+  fovPunch: 0.0,
   weaponSway: 1.7,
-  camMotion: 1.0,
+  camMotion: 0.4,
   corpseLife: 3.5,
   hitstopMs: 30,
   muzzleLightPower: 1.2,
@@ -139,7 +149,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1220);
 scene.fog = new THREE.FogExp2(0x0b1220, 0.014);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 150);
+const camera = new THREE.PerspectiveCamera(defaultConfig.baseFov, window.innerWidth / window.innerHeight, 0.05, 150);
 scene.add(camera);
 
 // Game State
@@ -218,20 +228,17 @@ const state = {
   isFiring: false,
   isADS: false,
   recoil: 0,
-  recoilPitch: 0,
-  recoilYaw: 0,
-  camRollKick: 0,
   wpnPitchKick: 0,
   wpnRollKick: 0,
   moveBlend: 0,
   burstCount: 0,
   burstResetTimer: 0,
-  horizDriftDir: 1,
   currentSpread: 0,
-  shake: 0,
   yaw: 0,
   pitch: 0,
   velocity: new THREE.Vector3(),
+  playerVelXZ: new THREE.Vector2(),
+  horizSpeed: 0,
   onGround: true,
   bobTime: 0,
   hitmarkerTimer: 0,
@@ -605,6 +612,26 @@ function ejectBrassCasing(isSniper = false) {
 
 // Shooting
 const raycaster = new THREE.Raycaster();
+const recoilCtrl = new RecoilController();
+const camShakeOffset = new THREE.Vector3();
+let lastRecoilOffset = {
+  camPitch: 0,
+  camYaw: 0,
+  camRoll: 0,
+  posX: 0,
+  posY: 0,
+  posZ: 0,
+  bulletPitch: 0,
+  bulletYaw: 0,
+};
+
+function getMovementInaccuracy() {
+  const moveFactor = Math.min(1.5, state.horizSpeed / 7.0);
+  const airPenalty = state.onGround ? 0 : 0.032;
+  const movePenalty = moveFactor * (state.isADS ? 0.008 : 0.022);
+  return (movePenalty + airPenalty) * config.moveInaccuracy;
+}
+
 function shoot() {
   const w = getWeapon();
   if (state.isReloading || state.boltTimer > 0 || state.switchTimer > 0 || state.fireCooldown > 0) return;
@@ -612,6 +639,9 @@ function shoot() {
     startReload();
     return;
   }
+
+  // Ensure camera world matrix reflects current-frame movement & look before raycasting
+  camera.updateMatrixWorld(true);
 
   w.mag--;
   state.fireCooldown = w.fireRate;
@@ -625,23 +655,21 @@ function shoot() {
   );
   state.wpnRollKick = (Math.random() - 0.5) * (w.boltAction ? 0.14 : 0.07) * config.weaponKick;
 
-  // 2. True Aim Recoil (actually climbs aim so player can pull down to spray-control) + spring punch
-  const kickScale = state.isADS && !w.boltAction ? 0.65 : 1.0;
-  const fsmMult = state.burstCount === 0 && !w.boltAction ? config.fsm : 1.0;
-  const pitchStep = w.recoilPitch * fsmMult * kickScale;
-  state.pitch = Math.min(Math.PI / 2 - 0.05, state.pitch + pitchStep * 0.55);
-  state.recoilPitch = Math.min(state.recoilPitch + pitchStep * 0.55, 0.22);
+  // Capture pre-shot recoil so bullet 1 hits dead center on crosshair,
+  // while subsequent shots climb to pitchCap and sway horizontally at the top.
+  const preBulletPitch = recoilCtrl.bulletPitch;
+  const preBulletYaw = recoilCtrl.bulletYaw;
 
-  const horizBase = w.boltAction ? w.recoilYaw : config.horizRecoil;
-  const driftScale = state.burstCount >= 5 ? 1.5 : 1.0;
-  const horizKick =
-    ((Math.random() - 0.5) * 2 + state.horizDriftDir * 0.25) * horizBase * driftScale * kickScale;
-  state.yaw += horizKick * 0.45;
-  state.recoilYaw = Math.max(-0.06, Math.min(0.06, state.recoilYaw + horizKick * 0.55));
-
-  // 3. Bidirectional random camera roll micro-shake (fixes one-sided tilt!)
-  const rollDir = Math.random() < 0.5 ? -1 : 1;
-  state.camRollKick = rollDir * pitchStep * 0.35 * config.camRoll;
+  // 2. Valorant-style Pitch-Cap Recoil + Minimal Steady ViewKick
+  recoilCtrl.applyShot({
+    basePitch: w.recoilPitch,
+    horizBase: w.boltAction ? w.recoilYaw : config.horizRecoil,
+    fsm: config.fsm,
+    burstCount: state.burstCount,
+    isADS: state.isADS,
+    isBolt: !!w.boltAction,
+    viewKickScale: config.viewKickSpring,
+  });
 
   const flicker = 0.82 + Math.random() * 0.36;
   muzzleLightPeak = (w.id === 'sniper' ? 85 : 36) * config.muzzleLightPower * flicker;
@@ -657,7 +685,6 @@ function shoot() {
   muzzleFlashTimer = 0.06;
   state.fovPulse = Math.min(8, state.fovPulse + (w.id === 'sniper' ? config.fovPunch : config.fovPunch * 0.22));
   if (w.id === 'sniper') state.blastFlash = 1.0;
-  state.shake = Math.min(1, state.shake + (w.id === 'sniper' ? 0.9 : 0.14));
   if (w.id === 'sniper') {
     sfx.playSniperShot();
   } else {
@@ -665,14 +692,25 @@ function shoot() {
     ejectBrassCasing(false);
   }
 
-  // Dynamic Spread (Threshold Curve: first 3 shots tight, then Bloom accumulates)
+  // Dynamic Polar Cone Spread (Base + Bloom + Movement/Airborne Inaccuracy)
   const baseSpread = state.isADS ? w.spreadAds : w.spreadHip;
-  const spread = baseSpread + (w.boltAction ? 0 : state.currentSpread);
-  const ndc = new THREE.Vector2(
-    (Math.random() - 0.5) * spread,
-    (Math.random() - 0.5) * spread
-  );
+  const moveErr = getMovementInaccuracy();
+  const spread = baseSpread + (w.boltAction ? 0 : state.currentSpread) + moveErr;
+  const coneOffset = sampleConeSpread(spread);
+  const ndc = new THREE.Vector2(coneOffset.x, coneOffset.y);
   raycaster.setFromCamera(ndc, camera);
+
+  // Offset bullet ray above/beside steady camera according to separated bullet recoil
+  const extraPitch = preBulletPitch - lastRecoilOffset.camPitch;
+  const extraYaw = preBulletYaw - lastRecoilOffset.camYaw;
+  if (extraPitch !== 0 || extraYaw !== 0) {
+    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    raycaster.ray.direction
+      .applyAxisAngle(camRight, extraPitch)
+      .applyAxisAngle(camUp, extraYaw)
+      .normalize();
+  }
 
   // Accumulate burst & bloom for next shot
   state.burstCount++;
@@ -1011,6 +1049,12 @@ function resetGame() {
   state.yaw = 0;
   state.pitch = 0;
   state.velocity.set(0, 0, 0);
+  state.playerVelXZ.set(0, 0);
+  state.horizSpeed = 0;
+  state.currentSpread = 0;
+  state.burstCount = 0;
+  state.burstResetTimer = 0;
+  recoilCtrl.reset();
 
   camera.position.copy(currentSpawnPos);
   reloadBanner.classList.add('hidden');
@@ -1130,6 +1174,10 @@ const resetters = [
   bindSlider('spreadRecover', 1),
   bindSlider('casingSpeed', 1),
   bindSlider('sens', 1),
+  bindSlider('vertSens', 2),
+  bindSlider('viewKickSpring', 1),
+  bindSlider('camShake', 1),
+  bindSlider('moveInaccuracy', 1),
   bindSlider('sfxVol', 1),
   bindSlider('voiceVol', 1),
   bindSlider('sniperSpeed', 0),
@@ -1141,6 +1189,7 @@ const resetters = [
   bindSlider('flinchStrength', 1),
   bindSlider('taggingSlow', 2),
   bindSlider('flashSize', 1),
+  bindSlider('baseFov', 0),
   bindSlider('sprintFov', 0),
   bindSlider('fovPunch', 1),
   bindSlider('weaponSway', 1),
@@ -1285,8 +1334,9 @@ if (isMobile) {
         lastLook = { x: t.clientX, y: t.clientY };
         const w = getWeapon();
         const sens = (state.isADS ? (w.useScope ? 0.0012 : 0.0028) : 0.0045) * config.sens;
-        state.yaw -= dx * sens;
-        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch - dy * sens));
+        const comp = recoilCtrl.consumeMouseCompensation(-dy * sens * config.vertSens, -dx * sens);
+        state.yaw += comp.dYaw;
+        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch + comp.dPitch));
       }
     }
   });
@@ -1322,8 +1372,9 @@ if (isMobile) {
         lastFireLook = { x: t.clientX, y: t.clientY };
         const w = getWeapon();
         const sens = (state.isADS ? (w.useScope ? 0.0012 : 0.0028) : 0.0045) * config.sens;
-        state.yaw -= dx * sens;
-        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch - dy * sens));
+        const comp = recoilCtrl.consumeMouseCompensation(-dy * sens * config.vertSens, -dx * sens);
+        state.yaw += comp.dYaw;
+        state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch + comp.dPitch));
       }
     }
   });
@@ -1403,9 +1454,12 @@ document.addEventListener('mousemove', (e) => {
   if (!state.isPlaying) return;
   const w = getWeapon();
   const sensitivity = (state.isADS ? (w.useScope ? 0.00055 : 0.0012) : 0.0022) * config.sens;
-  state.yaw -= e.movementX * sensitivity;
-  state.pitch -= e.movementY * sensitivity;
-  state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch));
+  const comp = recoilCtrl.consumeMouseCompensation(
+    -e.movementY * sensitivity * config.vertSens,
+    -e.movementX * sensitivity
+  );
+  state.yaw += comp.dYaw;
+  state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch + comp.dPitch));
 
   // Weapon inertia sway (tight shouldered bounds)
   const maxX = state.isADS ? 0.004 : 0.018;
@@ -1483,7 +1537,6 @@ function animate() {
       state.burstResetTimer -= dt;
       if (state.burstResetTimer <= 0) {
         state.burstCount = 0;
-        state.horizDriftDir = Math.random() < 0.5 ? 1 : -1;
       }
     }
     if (!state.isFiring && state.currentSpread > 0) {
@@ -1491,11 +1544,15 @@ function animate() {
       if (state.currentSpread < 0.0002) state.currentSpread = 0;
     }
 
-    // Two-stage recoil recovery (slower while firing for spray control, faster when stopped)
-    const recoverRate = state.isFiring ? config.recover * 0.45 : config.recover;
-    const recover = Math.min(1, dt * recoverRate);
-    state.recoilPitch += (0 - state.recoilPitch) * recover;
-    state.recoilYaw += (0 - state.recoilYaw) * recover;
+    // Valorant-style Steady Camera + Separated Bullet Pitch-Cap Recoil Update
+    lastRecoilOffset = recoilCtrl.update(dt, state.isFiring, config.recover, {
+      isADS: state.isADS,
+      camFollow: 0.25,
+      shakeScale: config.camShake,
+    });
+    camShakeOffset
+      .set(lastRecoilOffset.posX, lastRecoilOffset.posY, lastRecoilOffset.posZ)
+      .applyQuaternion(camera.quaternion);
 
     // Strafe lean applied subtly to weapon only (keeps camera horizon 100% level!)
     let strafeInput = 0;
@@ -1505,18 +1562,15 @@ function animate() {
     const targetStrafeRoll = -strafeInput * (state.isADS ? 0.012 : 0.035) * config.camMotion;
     state.strafeRoll += (targetStrafeRoll - state.strafeRoll) * Math.min(1, dt * 14);
 
-    state.camRollKick *= Math.exp(-22 * dt);
-    if (Math.abs(state.camRollKick) < 0.0002) state.camRollKick = 0;
-
     camera.rotation.order = 'YXZ';
-    camera.rotation.y = state.yaw + state.recoilYaw;
+    camera.rotation.y = state.yaw + lastRecoilOffset.camYaw;
     camera.rotation.x = Math.max(
       -Math.PI / 2 + 0.05,
-      Math.min(Math.PI / 2 - 0.05, state.pitch + state.recoilPitch)
+      Math.min(Math.PI / 2 - 0.05, state.pitch + lastRecoilOffset.camPitch)
     );
-    camera.rotation.z = state.camRollKick;
+    camera.rotation.z = lastRecoilOffset.camRoll;
 
-    // Movement
+    // Movement with smooth acceleration / crisp deceleration
     const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
     const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
     const moveDir = new THREE.Vector3();
@@ -1531,8 +1585,16 @@ function animate() {
     }
     if (moveDir.lengthSq() > 0) moveDir.normalize();
 
-    const speed = keys['ShiftLeft'] && !state.isADS ? 10.5 : state.isADS ? 4.5 : 7.0;
-    camera.position.addScaledVector(moveDir, speed * dt);
+    const targetSpeed = keys['ShiftLeft'] && !state.isADS ? 10.5 : state.isADS ? 4.5 : 7.0;
+    const targetVx = moveDir.x * targetSpeed;
+    const targetVz = moveDir.z * targetSpeed;
+    const accelRate = moveDir.lengthSq() > 0 ? 14 : 18; // Crisp stopping for tactical control
+    const blend = Math.min(1, dt * accelRate);
+    state.playerVelXZ.x += (targetVx - state.playerVelXZ.x) * blend;
+    state.playerVelXZ.y += (targetVz - state.playerVelXZ.y) * blend;
+    state.horizSpeed = state.playerVelXZ.length();
+    camera.position.x += state.playerVelXZ.x * dt;
+    camera.position.z += state.playerVelXZ.y * dt;
 
     // Jump, Ladder Climbing, Slopes & Landing Spring Dip
     const wasOnGround = state.onGround;
@@ -1656,7 +1718,7 @@ function animate() {
     state.fovPulse *= Math.exp(-16 * dt);
     if (state.fovPulse < 0.02) state.fovPulse = 0;
 
-    const targetFov = (canADS ? w.adsFov : 75 + (isSprinting ? config.sprintFov : 0)) + state.fovPulse;
+    const targetFov = (canADS ? w.adsFov : config.baseFov + (isSprinting ? config.sprintFov : 0)) + state.fovPulse;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
     camera.updateProjectionMatrix();
 
@@ -1716,14 +1778,19 @@ function animate() {
     weaponPivot.position.x += (targetX + bobX - weaponPivot.position.x) * Math.min(1, dt * 16);
     weaponPivot.position.y += (targetY + bobY - weaponPivot.position.y) * Math.min(1, dt * 20);
     weaponPivot.position.z += (targetZ - weaponPivot.position.z) * Math.min(1, dt * 20);
-    weaponPivot.rotation.x = state.wpnPitchKick + boltPitch + switchPitch + state.swayY * 0.6;
-    weaponPivot.rotation.y = state.swayX * 0.75;
+    weaponPivot.rotation.x =
+      state.wpnPitchKick +
+      lastRecoilOffset.bulletPitch * 0.72 +
+      boltPitch +
+      switchPitch +
+      state.swayY * 0.6;
+    weaponPivot.rotation.y = lastRecoilOffset.bulletYaw * 0.75 + state.swayX * 0.75;
     weaponPivot.rotation.z = boltRoll + state.wpnRollKick + state.strafeRoll - state.swayX * 0.5;
 
-    // Crosshair spread & enemy target detection (synced with dynamic Bloom)
+    // Crosshair spread & enemy target detection (synced with dynamic Bloom + Movement Error)
     const chGap = state.isADS
       ? 3
-      : 6 + state.recoil * 60 + state.currentSpread * 380 + (moving ? 4 : 0);
+      : 6 + state.recoil * 60 + state.currentSpread * 380 + getMovementInaccuracy() * 340;
     crosshair.style.setProperty('--gap', `${chGap}px`);
 
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
@@ -1933,7 +2000,13 @@ function animate() {
     }
   }
 
-  renderer.render(scene, camera);
+  if (state.isPlaying) {
+    camera.position.add(camShakeOffset);
+    renderer.render(scene, camera);
+    camera.position.sub(camShakeOffset);
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 animate();
